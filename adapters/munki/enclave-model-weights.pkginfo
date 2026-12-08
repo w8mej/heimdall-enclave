@@ -50,7 +50,7 @@ exit 1
     </string>
     <key>postinstall_script</key>
     <string>#!/bin/sh
-/opt/enterprise/enclave/bin/depot-enclave deploy hydrate --profile L1 --target llada-8b-instruct --async
+/opt/enterprise/enclave/bin/mcp-enclave deploy hydrate --profile L1 --target llada-8b-instruct --async
 # The CLI uses 30 for a successfully queued asynchronous operation.
 RESULT=$?
 case "$RESULT" in 0|30) exit 0 ;; *) exit "$RESULT" ;; esac

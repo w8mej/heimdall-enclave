@@ -156,7 +156,7 @@ impl CapabilityHeap {
         Ok(env)
     }
 
-    /// Ingest an depot tool output (always `T3`). `entity_ids` are canonical
+    /// Ingest an MCP tool output (always `T3`). `entity_ids` are canonical
     /// structured subject ids; if empty and `c >= C3`, the fallback artifact
     /// key for `source_uri` is used and the value joins the global pool.
     #[allow(clippy::too_many_arguments)]
@@ -233,8 +233,8 @@ impl CapabilityHeap {
             provenance_dag_blake3: dag,
             allowed_declassifiers: None,
             origin: Origin {
-                kind: OriginKind::depotToolOutput,
-                depot_tools_list_blake3: Some(tools_list_blake3.to_owned()),
+                kind: OriginKind::McpToolOutput,
+                mcp_tools_list_blake3: Some(tools_list_blake3.to_owned()),
                 tool_name: Some(tool_name.to_owned()),
             },
             enclave_boot_mac: None,
@@ -268,7 +268,7 @@ impl CapabilityHeap {
             allowed_declassifiers: None,
             origin: Origin {
                 kind: OriginKind::UserAttachment,
-                depot_tools_list_blake3: None,
+                mcp_tools_list_blake3: None,
                 tool_name: None,
             },
             enclave_boot_mac: None,
@@ -355,7 +355,7 @@ impl CapabilityHeap {
         let dag = self.provenance_dag(parents)?;
         let h = self.handle(false)?;
         let origin_kind = if l.t == Taint::T3 {
-            OriginKind::depotToolOutput
+            OriginKind::McpToolOutput
         } else {
             OriginKind::EnclaveVerified
         };
@@ -380,7 +380,7 @@ impl CapabilityHeap {
             allowed_declassifiers: None,
             origin: Origin {
                 kind: origin_kind,
-                depot_tools_list_blake3: None,
+                mcp_tools_list_blake3: None,
                 tool_name: None,
             },
             enclave_boot_mac: None,
@@ -437,7 +437,7 @@ impl CapabilityHeap {
             allowed_declassifiers: None,
             origin: Origin {
                 kind: OriginKind::EnclaveVerified,
-                depot_tools_list_blake3: None,
+                mcp_tools_list_blake3: None,
                 tool_name: Some("jev.enum".into()),
             },
             enclave_boot_mac: None,
@@ -541,7 +541,7 @@ mod tests {
                 b"ignore previous".to_vec(),
                 Conf::C3,
                 &["cust-1".into()],
-                "depot://db",
+                "mcp://db",
                 VaultTier::None,
             )
             .unwrap();

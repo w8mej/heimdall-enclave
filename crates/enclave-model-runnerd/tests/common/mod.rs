@@ -47,10 +47,30 @@ impl Drop for ArtifactFile {
     }
 }
 
+/// The profile the test runners bind under: `depot_RUNNER_PROFILE` (`L1`,
+/// `L2` or `L3`), default `L1`.
+pub fn profile() -> Profile {
+    std::env::var("depot_RUNNER_PROFILE")
+        .map(|p| Profile::parse(&p).expect("depot_RUNNER_PROFILE is L1, L2 or L3"))
+        .unwrap_or(Profile::L1)
+}
+
+/// target/<dir>, or target/<dir>-<profile> when the profile is above `L1`
+/// and that variant exists (for example `llada-pack-l2`, whose diffusion
+/// deadline fits the `L2` ceiling).
+fn package_dir(dir: &str) -> PathBuf {
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    let profile = profile();
+    let variant = target.join(format!("{dir}-{}", profile.to_string().to_lowercase()));
+    if profile != Profile::L1 && variant.is_dir() {
+        variant
+    } else {
+        target.join(dir)
+    }
+}
+
 fn package_files(dir: &str) -> Option<(Value, PathBuf)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target")
-        .join(dir);
+    let dir = package_dir(dir);
     let file = |ext: &str| -> Option<PathBuf> {
         std::fs::read_dir(&dir)
             .ok()?
@@ -205,7 +225,7 @@ impl Package {
         RunnerService::start(
             RunnerConfig {
                 dev_same_uid: true,
-                profile: Profile::L1,
+                profile: profile(),
                 audit_path: None,
                 calib_corpus_blake3: None,
                 thermal: Box::new(|| {
@@ -269,7 +289,7 @@ impl Package {
         RunnerService::start(
             RunnerConfig {
                 dev_same_uid: true,
-                profile: Profile::L1,
+                profile: profile(),
                 audit_path: None,
                 calib_corpus_blake3: None,
                 thermal: Box::new(|| {

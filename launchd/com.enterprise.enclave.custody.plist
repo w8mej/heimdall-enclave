@@ -21,7 +21,7 @@
 		<string>--sandbox-profile</string>
 		<string>/opt/enterprise/enclave/sandbox/custody.sb</string>
 		<string>--yubikey-transport</string>
-		<string>hid</string>
+		<string>relay:/var/run/enclave</string>
 		<string>--mds-file</string>
 		<string>/Library/Application Support/EnterpriseEnclave/fido-mds.json</string>
 		<string>--oidc-broker-config</string>
@@ -73,6 +73,8 @@
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>MallocNanoZone</key>
+		<string>0</string>
+		<key>MallocLargeCache</key>
 		<string>0</string>
 	</dict>
 	<key>StandardOutPath</key>

@@ -1,6 +1,6 @@
 //! Structural deployment checks; these do not exercise GUI/IdP authentication.
 use enclave_core::daemon::DaemonId;
-use depot_enclave::launchd::{self, Layout};
+use mcp_enclave::launchd::{self, Layout};
 
 #[test]
 fn separate_broker_runs_once_in_aqua_with_protected_configuration() {

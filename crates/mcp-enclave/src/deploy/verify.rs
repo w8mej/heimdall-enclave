@@ -43,8 +43,8 @@ fn evaluate(
     );
     let mut paths = vec![
         (
-            "binary_depot-enclave".to_owned(),
-            "/opt/enterprise/enclave/bin/depot-enclave".to_owned(),
+            "binary_mcp-enclave".to_owned(),
+            "/opt/enterprise/enclave/bin/mcp-enclave".to_owned(),
         ),
         (
             "binary_enclave-model-runnerd".into(),

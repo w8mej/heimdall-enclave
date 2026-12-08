@@ -31,6 +31,9 @@ use std::{
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[path = "quic_striped.rs"]
+pub mod striped;
+pub use striped::L2PeerRoute;
 const FRAME: usize = 32 * 1024;
 /// One bounded encoded-stream segment per capability call.
 pub const SEGMENT: usize = 16 * 1024;
@@ -76,6 +79,10 @@ pub struct L2QuicConfig {
     /// serving in production; absence never falls back to certificate identity.
     #[serde(default)]
     pub enterprise_authority:Option<enclave_core::enterprise_authority::AuthorityConfig>,
+    /// Further signed seeds, striped with `peer` (at most 7). Each keeps its
+    /// own session, capability and per-peer budget; absent means one seed.
+    #[serde(default)]
+    pub additional_peers: Vec<striped::L2PeerRoute>,
 }
 impl L2QuicConfig {
     /// Validate public routing/authority and bounded credential paths before I/O.
@@ -94,6 +101,7 @@ impl L2QuicConfig {
             key32(key)?;
         }
         shard(&self.shard)?;
+        striped::validate_routes(self)?;
         if let Some(seed) = &self.seed {
             seed.validate()?;
         }
@@ -685,6 +693,18 @@ async fn write_authorized_frame(
     }, operation);
     result
 }
+/// Client QUIC transport: keep-alives well inside the seeds' 30 s idle
+/// timeout, so a local pause (a custody prompt holding the download's
+/// consumer) never idles out a healthy connection (B8.2).
+pub(crate) fn client_transport() -> EnclaveResult<Arc<quinn::TransportConfig>> {
+    let mut transport = quinn::TransportConfig::default();
+    transport.keep_alive_interval(Some(CLIENT_KEEP_ALIVE));
+    transport.max_idle_timeout(Some(Duration::from_secs(30).try_into().map_err(|_| err!(EINVAL, "L2_QUIC_CONFIG"))?));
+    Ok(Arc::new(transport))
+}
+/// Keep-alive period of client connections.
+pub(crate) const CLIENT_KEEP_ALIVE: Duration = Duration::from_secs(10);
+
 async fn exchange(connection: &quinn::Connection, bytes: &[u8]) -> EnclaveResult<Vec<u8>> {
     let (mut send, mut recv) = connection
         .open_bi()
@@ -812,6 +832,8 @@ impl Read for QuicReader<'_> {
                 return Ok(0);
             }
             let result = (|| -> EnclaveResult<Vec<u8>> {
+                // Stay inside the seed's normative per-peer budget (GAP-59).
+                super::quota::pace_peer_request(&self.cfg.peer_ed25519_hex, self.deadline)?;
                 self.request.slice_index = self.offset / SEGMENT as u64;
                 if Instant::now() >= self.renew_at {
                     self.request.pop_biscuit_token = None;
@@ -904,7 +926,8 @@ impl Read for QuicReader<'_> {
                 }
             }
             let bytes = result
-                .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e.to_string()))?;
+                .map_err(super::stream_error::refusal)
+                .map_err(super::stream_error::to_io)?;
             self.offset += bytes.len() as u64;
             self.buffer = io::Cursor::new(bytes);
         }
@@ -921,11 +944,24 @@ pub fn fetch(
     key: &SecretKey32,
     accept: impl FnMut(&[u8]) -> EnclaveResult<()>,
 ) -> EnclaveResult<()> {
-    fetch_with_peer_stops(cfg,tf,target,key,accept,super::quic_poison::process_peer_stops())
+    fetch_with_peer_stops(cfg,tf,target,key,accept,super::quic_poison::process_peer_stops(),None)
+}
+/// As `fetch`, keeping the received encrypted stream prefix in `resume` so an
+/// interrupted download continues instead of restarting (`resume` module).
+pub fn fetch_resumable(
+    cfg: &L2QuicConfig,
+    tf: &TargetFile,
+    target: &EncryptedTarget,
+    key: &SecretKey32,
+    accept: impl FnMut(&[u8]) -> EnclaveResult<()>,
+    resume: &std::path::Path,
+) -> EnclaveResult<()> {
+    fetch_with_peer_stops(cfg,tf,target,key,accept,super::quic_poison::process_peer_stops(),Some(resume))
 }
 pub(crate) fn fetch_with_peer_stops(
     cfg:&L2QuicConfig,tf:&TargetFile,target:&EncryptedTarget,key:&SecretKey32,
     accept:impl FnMut(&[u8])->EnclaveResult<()>,stops:Arc<super::quic_poison::ProcessPeerStops>,
+    resume:Option<&std::path::Path>,
 )->EnclaveResult<()> {
     cfg.validate()?;
     crate::streaming::validate_target(tf)?;
@@ -938,6 +974,9 @@ pub(crate) fn fetch_with_peer_stops(
     let (client_key, client_shard) = certificate_identity(cert.expose())?;
     if client_key != holder.verifying_key().to_bytes() || client_shard != cfg.shard {
         fail!(EACCES, "L2_CLIENT_IDENTITY");
+    }
+    if !cfg.additional_peers.is_empty() || resume.is_some() {
+        return striped::fetch(cfg,tf,target,key,accept,&stops,cert.expose(),&seed,&holder,client_key,resume);
     }
     let domain=stops.reserve_domain(&cfg.poison_state_dir,client_key,&[key32(&cfg.peer_ed25519_hex)?])?;
     let poison=domain.peer(&key32(&cfg.peer_ed25519_hex)?)?;
@@ -963,17 +1002,12 @@ pub(crate) fn fetch_with_peer_stops(
         .parse()
         .map_err(|_| err!(EINVAL, "L2_ADDRESS"))?;
     let (endpoint, connection, hello) = runtime.block_on(async {
-        let mut endpoint = quinn::Endpoint::client(
-            if address.is_ipv4() {
-                "0.0.0.0:0"
-            } else {
-                "[::]:0"
-            }
-            .parse()
-            .unwrap(),
-        )
-        .map_err(|_| err!(EIO, "L2_ENDPOINT"))?;
-        endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(crypto)));
+        // Connected, never bound: the installed CAS sandbox allows no
+        // ephemeral bind (connected_udp.rs).
+        let mut endpoint = crate::transport::connected_udp::client_endpoint(address)?;
+        let mut client = quinn::ClientConfig::new(Arc::new(crypto));
+        client.transport_config(client_transport()?);
+        endpoint.set_default_client_config(client);
         let connecting = endpoint
             .connect(address, &cfg.peer.server_name)
             .map_err(|_| err!(EIO, "L2_CONNECT"))?;

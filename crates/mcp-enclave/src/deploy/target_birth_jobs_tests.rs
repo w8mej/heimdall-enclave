@@ -47,7 +47,7 @@ impl PlanFixture {
         state.create_directory(&root,&mut||Vec::new(),&mut Vec::new(),&mut sync).unwrap();state.prepare_seeds(&mut||Vec::new(),&mut sync).unwrap();
         // Both roles are mandatory even for the parser's incomplete report.
         let mut files=BTreeMap::from([(PathBuf::from("codesign-pins.json"),b"SOFTWARE unadmitted pins".to_vec()),
-            (PathBuf::from("bin/depot-enclave"),b"SOFTWARE inert binary".to_vec())]);
+            (PathBuf::from("bin/mcp-enclave"),b"SOFTWARE inert binary".to_vec())]);
         let first=target_plan::describe(&state.plan.target,&hex::encode(Sha256::digest(&state.plan.bytes)),&inventory(&state.plan,&files)).unwrap();
         for name in first.missing_required_files {files.insert(name.into(),b"SOFTWARE unadmitted required body".to_vec());}
         for role in JOB_ROLES {files.insert(PathBuf::from(format!("launchd/{}.{role}.plist",state.plan.target.layout.launchd_namespace)),

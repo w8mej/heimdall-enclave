@@ -24,8 +24,10 @@ fn metadata(role:&str,version:u64)->Vec<u8> {
 fn schema_files()->BTreeMap<PathBuf,Vec<u8>> {
     let mds=br#"{"entries":[]}"#.to_vec();
     let host=enclave_core::host_config::EnclaveHostConfig {profile_floor:Profile::L2,ifc_grant_public_key:"01".repeat(32),
-        calibration_corpus_digest:"02".repeat(32),vk_digest:"03".repeat(32),depot_lock_digest:"04".repeat(32),
-        fido_mds_allowlist_digest:blake3::hash(&mds).to_hex().to_string(),ohttp_key_config:None,codesign_pins:None};
+        calibration_corpus_digest:"02".repeat(32),vk_digest:"03".repeat(32),mcp_lock_digest:"04".repeat(32),
+        fido_mds_allowlist_digest:blake3::hash(&mds).to_hex().to_string(),ohttp_key_config:None,codesign_pins:None,
+        l2_namespace_access: Default::default(),
+    };
     let envelope=encode(json!({"policy":{"version":1,"revision":1,"subject":"fixture-host","namespace":"fixture",
         "issued_unix":1,"expires_unix":2,"review_unix":2,"owner":"fixture","profiles":["L2"],"data_classes":["C3","C4"],
         "purpose":"fixture","migration":"fixture","disclosure":null,"classical_exception":false},"signature":[]}));
@@ -65,7 +67,7 @@ impl Fixture {
         // The real inventory parser requires pins AND this binary role before
         // returning its incomplete-package report. Bytes remain inert fixtures.
         let mut files=BTreeMap::from([(PathBuf::from("codesign-pins.json"),b"SOFTWARE nonauthority pins".to_vec()),
-            (PathBuf::from("bin/depot-enclave"),b"SOFTWARE unadmitted binary".to_vec())]);
+            (PathBuf::from("bin/mcp-enclave"),b"SOFTWARE unadmitted binary".to_vec())]);
         for (name,bytes) in &bodies {files.insert(PathBuf::from("tuf/repo").join(name),bytes.clone());}
         let first=target_plan::describe(&state.plan.target,&hex::encode(Sha256::digest(&state.plan.bytes)),&inventory(&state.plan,&files)).unwrap();
         for name in first.missing_required_files {files.insert(name.into(),b"SOFTWARE unadmitted package body".to_vec());}

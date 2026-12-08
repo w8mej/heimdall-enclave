@@ -36,7 +36,7 @@ pub enum Taint {
     T1 = 1,
     /// Enclave-verified sanitizer output.
     T2 = 2,
-    /// Untrusted external data (web, depot tool output, attachments).
+    /// Untrusted external data (web, MCP tool output, attachments).
     T3 = 3,
 }
 

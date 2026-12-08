@@ -46,7 +46,7 @@ impl Root {
         Directories::fixture(&self.path, unsafe { libc::geteuid() }).unwrap()
     }
     fn executable(&self) -> PathBuf {
-        self.write("depot-enclave", &macho(2))
+        self.write("mcp-enclave", &macho(2))
     }
     fn bundle(&self) -> PathBuf {
         for (path, bytes) in [
@@ -147,7 +147,7 @@ fn run_executable(
     req: &CodeRequirement,
     backend: &mut dyn StaticBackend,
 ) -> EnclaveResult<NativeCodeObservation> {
-    let path = root.path.join("depot-enclave");
+    let path = root.path.join("mcp-enclave");
     let file = File::open(&path).unwrap();
     let size = file.metadata().unwrap().len();
     let hash = hex::encode(Sha256::digest(fs::read(&path).unwrap()));
@@ -273,7 +273,7 @@ fn exact_compiled_team_and_pins_are_mandatory_without_global_context() {
 #[test]
 fn original_identity_exact_hash_runtime_and_exact_typed_entitlements_are_enforced() {
     let requirement = req("com.enterprise.enclave.ctl");
-    let path = Path::new("/synthetic/depot-enclave");
+    let path = Path::new("/synthetic/mcp-enclave");
     let good = observation(
         &requirement,
         NativeEntitlementPolicy::DaemonBaseline,
@@ -527,7 +527,7 @@ fn non_macho_dylib_and_universal_code_refuse_without_native_observation() {
             "fat64" => bytes[..4].copy_from_slice(&[0xca, 0xfe, 0xba, 0xbf]),
             _ => (),
         }
-        let path = root.write("depot-enclave", &bytes);
+        let path = root.write("mcp-enclave", &bytes);
         let requirement = req("com.enterprise.enclave.ctl");
         let mut backend = Fake::new(observation(
             &requirement,
@@ -603,7 +603,7 @@ fn native_error_still_revalidates_files_and_success_cannot_substitute_returned_p
         &path,
         &path,
     );
-    obs.executable_path = PathBuf::from("/foreign/depot-enclave");
+    obs.executable_path = PathBuf::from("/foreign/mcp-enclave");
     assert!(run_executable(&root, &requirement, &mut Fake::new(obs))
         .unwrap_err()
         .is("NATIVE_CODE_RESOLVED_PATH"));
@@ -793,8 +793,8 @@ fn native_security_framework_generated_executable_and_bundle_fixtures() {
     ] {
         let root = Root::new();
         let path = root.write(
-            "depot-enclave",
-            &fs::read(supplied.join(kind).join("depot-enclave")).unwrap(),
+            "mcp-enclave",
+            &fs::read(supplied.join(kind).join("mcp-enclave")).unwrap(),
         );
         let mut native = darwin::SecurityBackend;
         let observed = native.inspect(&path, false, &raw_requirement).unwrap();

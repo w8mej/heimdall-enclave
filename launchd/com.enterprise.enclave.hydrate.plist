@@ -6,7 +6,7 @@
 	<string>com.enterprise.enclave.hydrate</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/opt/enterprise/enclave/bin/depot-enclave</string>
+		<string>/opt/enterprise/enclave/bin/mcp-enclave</string>
 		<string>deploy</string>
 		<string>hydrate-worker</string>
 	</array>
@@ -21,8 +21,8 @@
 	<key>ThrottleInterval</key>
 	<integer>2</integer>
 	<key>StandardOutPath</key>
-	<string>/var/log/enclave/hydrate.log</string>
+	<string>/var/log/enclave/cas/hydrate.log</string>
 	<key>StandardErrorPath</key>
-	<string>/var/log/enclave/hydrate.log</string>
+	<string>/var/log/enclave/cas/hydrate.log</string>
 </dict>
 </plist>

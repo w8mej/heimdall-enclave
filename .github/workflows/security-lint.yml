@@ -2,19 +2,18 @@ name: Heimdall-Enclave Security & Verification Sweep
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   pull_request:
-    branches: [main]
-  # checkov:skip=CKV_GHA_7:Boolean-only manual fuzz toggle; not passed to build outputs
+    branches: [ main ]
   workflow_dispatch:
     inputs:
       fuzz:
-        description: "Run continuous formal invariant fuzzing suite"
+        description: 'Run continuous formal invariant fuzzing suite'
         required: false
         type: boolean
         default: false
   schedule:
-    - cron: "0 8 * * 1"
+    - cron: '0 8 * * 1'
 
 permissions:
   contents: read
@@ -43,7 +42,7 @@ jobs:
       - name: Set up Python 3.11
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: "3.11"
+          python-version: '3.11'
 
       - name: Set up OPA
         uses: open-policy-agent/setup-opa@34a30e8a924d1b03ce2cf7abe97250bbb1f332b5 # v2.2.0
@@ -82,11 +81,8 @@ jobs:
         run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Run Workspace Master Linter
-        env:
-          FUZZ_INPUT: ${{ github.event.inputs.fuzz }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$FUZZ_INPUT" = "true" ] || [ "$EVENT_NAME" = "schedule" ]; then
+          if [ "${{ github.event.inputs.fuzz }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then
             echo "Running master verification sweep WITH formal bisimulation fuzzing..."
             ./scripts/lint-all.sh --fuzz
           else

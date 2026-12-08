@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration,Instant};
 use enclave_core::{daemon::DaemonId,ipc::{self,Reply},profile::Profile};
 use enclave_swarm_syncd::service::{CasConfig,CasRequest,CasResponse,CasService};
-use depot_enclave::ctl::{Env,SyncDiagnosticsExport};
+use mcp_enclave::ctl::{Env,SyncDiagnosticsExport};
 
 const CANARY:&str="private-target/ns-secret/file:///private/path?token=secret-backend-exception";
 const DEADLINE:Duration=Duration::from_secs(15);
@@ -43,7 +43,7 @@ impl OwnedServer {fn join(mut self)->Option<i32>{self.0.take().unwrap().join().u
 impl Drop for OwnedServer {fn drop(&mut self){if let Some(worker)=self.0.take(){let _=worker.join();}}}
 
 fn command(base:&Path)->Command {
-    let mut command=Command::new(env!("CARGO_BIN_EXE_depot-enclave"));
+    let mut command=Command::new(env!("CARGO_BIN_EXE_mcp-enclave"));
     command.args(["--dev","--state-dir"]).arg(base).args(["--profile","L1","--json","swarm","sync-diagnostics"]);command
 }
 
@@ -198,7 +198,7 @@ fn sync_diagnostics_actual_daemon_process_repeated_reads_preserve_epoch_and_rest
     for _ in 0..2 {
         // Real existing entry/runtime in explicit development. No signed root
         // admission or production L3 startup bypass is asserted.
-        let mut command=Command::new(env!("CARGO_BIN_EXE_depot-enclave"));
+        let mut command=Command::new(env!("CARGO_BIN_EXE_mcp-enclave"));
         command.args(["__daemon","702","--dev-same-uid","--simulated-hardware","--profile","L1","--no-audit","--socket-dir"])
             .arg(&env.socket_dir).arg("--store-dir").arg(directory.0.join("store"));
         let mut daemon=OwnedChild::spawn(&mut command);let pid=daemon.0.as_ref().unwrap().id();let until=Instant::now()+DEADLINE;

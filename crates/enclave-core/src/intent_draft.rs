@@ -14,7 +14,7 @@ use crate::profile::{ActionClass, Profile};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IntentDraftV1 {
-    /// Action class of the tool (from the signed depot lock).
+    /// Action class of the tool (from the signed MCP lock).
     pub action_class: ActionClass,
     /// Effective profile.
     pub profile: Profile,
@@ -24,7 +24,7 @@ pub struct IntentDraftV1 {
     pub tool_name: String,
     /// Namespace.
     pub target_namespace: String,
-    /// Canonical verb from the signed depot lock (`[A-Za-z]+`, e.g. `Export`).
+    /// Canonical verb from the signed MCP lock (`[A-Za-z]+`, e.g. `Export`).
     pub canonical_verb: String,
     /// Rows the call may return (enforced as a hard truncator).
     pub row_count_bound: u64,
@@ -44,7 +44,7 @@ pub struct IntentDraftV1 {
 pub const ORG_ROOT_NAMESPACES: &[&str] = &["tuf", "pf", "policy", "root", "enclave-admin"];
 
 /// Tool URI prefixes classified as organization root mutations.
-pub const ORG_ROOT_TOOL_PREFIXES: &[&str] = &["depot://tuf/", "depot://pf/", "depot://policy/"];
+pub const ORG_ROOT_TOOL_PREFIXES: &[&str] = &["mcp://tuf/", "mcp://pf/", "mcp://policy/"];
 
 /// Determine whether a tool invocation mutates organization root state.
 pub fn is_org_root_mutation(tool_name: &str, target_namespace: Option<&str>) -> bool {

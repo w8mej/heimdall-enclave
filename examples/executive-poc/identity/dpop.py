@@ -31,10 +31,7 @@ from urllib.parse import urlsplit, urlunsplit
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import (
-    decode_dss_signature,
-    encode_dss_signature,
-)
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
 
 KEY_CUSTODY = "SIMULATION_ONLY_SOFTWARE_KEY"
 
@@ -50,19 +47,14 @@ def b64u_decode(text: str) -> bytes:
 
 
 def jwk_thumbprint(jwk: Dict[str, str]) -> str:
-    canon = json.dumps(
-        {"crv": jwk["crv"], "kty": jwk["kty"], "x": jwk["x"], "y": jwk["y"]},
-        separators=(",", ":"),
-        sort_keys=True,
-    )
+    canon = json.dumps({"crv": jwk["crv"], "kty": jwk["kty"], "x": jwk["x"], "y": jwk["y"]},
+                       separators=(",", ":"), sort_keys=True)
     return b64u(hashlib.sha256(canon.encode()).digest())
 
 
 def normalize_htu(uri: str) -> str:
     parts = urlsplit(uri)
-    return urlunsplit(
-        (parts.scheme.lower(), parts.netloc.lower(), parts.path or "/", "", "")
-    )
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path or "/", "", ""))
 
 
 class DPoPProofGenerator:
@@ -76,31 +68,17 @@ class DPoPProofGenerator:
 
     def export_jwk(self) -> Dict[str, str]:
         nums = self.public_key.public_numbers()
-        return {
-            "kty": "EC",
-            "crv": "P-256",
-            "x": b64u(nums.x.to_bytes(32, "big")),
-            "y": b64u(nums.y.to_bytes(32, "big")),
-        }
+        return {"kty": "EC", "crv": "P-256",
+                "x": b64u(nums.x.to_bytes(32, "big")), "y": b64u(nums.y.to_bytes(32, "big"))}
 
     def thumbprint(self) -> str:
         return jwk_thumbprint(self.export_jwk())
 
-    def create_proof(
-        self,
-        http_method: str,
-        http_uri: str,
-        nonce: Optional[str] = None,
-        iat: Optional[int] = None,
-        jti: Optional[str] = None,
-    ) -> str:
+    def create_proof(self, http_method: str, http_uri: str, nonce: Optional[str] = None,
+                     iat: Optional[int] = None, jti: Optional[str] = None) -> str:
         header = {"typ": "dpop+jwt", "alg": "ES256", "jwk": self.export_jwk()}
-        payload: Dict[str, Any] = {
-            "jti": jti or str(uuid.uuid4()),
-            "htm": http_method.upper(),
-            "htu": http_uri,
-            "iat": int(time.time()) if iat is None else iat,
-        }
+        payload: Dict[str, Any] = {"jti": jti or str(uuid.uuid4()), "htm": http_method.upper(),
+                                   "htu": http_uri, "iat": int(time.time()) if iat is None else iat}
         if nonce:
             payload["nonce"] = nonce
         h = b64u(json.dumps(header, separators=(",", ":")).encode())
@@ -115,9 +93,7 @@ class DPoPVerificationError(Exception):
 
 
 class DPoPVerifier:
-    def __init__(
-        self, max_skew_s: int = 60, replay_window_s: int = 300, max_cache: int = 100_000
-    ):
+    def __init__(self, max_skew_s: int = 60, replay_window_s: int = 300, max_cache: int = 100_000):
         self.max_skew_s = max_skew_s
         self.replay_window_s = replay_window_s
         self.max_cache = max_cache
@@ -135,20 +111,11 @@ class DPoPVerifier:
                 raise DPoPVerificationError("jti replay detected")
             if len(self._seen) >= self.max_cache:
                 # Fail closed: evicting a live jti would re-open a replay window.
-                raise DPoPVerificationError(
-                    "jti replay cache saturated; rejecting until entries expire"
-                )
+                raise DPoPVerificationError("jti replay cache saturated; rejecting until entries expire")
             self._seen[jti] = now + self.replay_window_s
 
-    def verify(
-        self,
-        proof: str,
-        htm: str,
-        htu: str,
-        nonce: Optional[str] = None,
-        expected_jkt: Optional[str] = None,
-        now: Optional[float] = None,
-    ) -> Dict[str, Any]:
+    def verify(self, proof: str, htm: str, htu: str, nonce: Optional[str] = None,
+               expected_jkt: Optional[str] = None, now: Optional[float] = None) -> Dict[str, Any]:
         now = time.time() if now is None else now
         if not isinstance(proof, str) or proof.count(".") != 2:
             raise DPoPVerificationError("malformed DPoP proof")
@@ -167,18 +134,14 @@ class DPoPVerifier:
         if jwk.get("kty") != "EC" or jwk.get("crv") != "P-256" or "d" in jwk:
             raise DPoPVerificationError("jwk must be a public EC P-256 key")
         try:
-            pub = ec.EllipticCurvePublicNumbers(
-                int.from_bytes(b64u_decode(jwk["x"]), "big"),
-                int.from_bytes(b64u_decode(jwk["y"]), "big"),
-                ec.SECP256R1(),
-            ).public_key()
+            pub = ec.EllipticCurvePublicNumbers(int.from_bytes(b64u_decode(jwk["x"]), "big"),
+                                                int.from_bytes(b64u_decode(jwk["y"]), "big"),
+                                                ec.SECP256R1()).public_key()
         except Exception as exc:
             raise DPoPVerificationError(f"invalid jwk: {exc}") from exc
         if len(sig) != 64:
             raise DPoPVerificationError("ES256 signature must be 64 bytes (R||S)")
-        der = encode_dss_signature(
-            int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big")
-        )
+        der = encode_dss_signature(int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big"))
         try:
             pub.verify(der, f"{h_b64}.{p_b64}".encode(), ec.ECDSA(hashes.SHA256()))
         except InvalidSignature as exc:

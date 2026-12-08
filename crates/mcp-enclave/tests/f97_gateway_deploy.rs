@@ -7,17 +7,17 @@ use std::os::unix::fs::DirBuilderExt;
 #[test]
 fn gateway_assets_keep_the_five_role_topology_and_narrow_runtime_admission() {
     use enclave_core::daemon::*;
-    let layout=depot_enclave::launchd::Layout::default();
-    let plist=depot_enclave::launchd::gateway_plist(&layout);
+    let layout=mcp_enclave::launchd::Layout::default();
+    let plist=mcp_enclave::launchd::gateway_plist(&layout);
     assert_eq!(DaemonId::ALL.len(),5);
     assert!(plist.contains(&format!("<string>{GATEWAY_ACCOUNT}</string>")));
     assert!(plist.contains(&format!("{}/{GATEWAY_BINARY}",layout.bin_dir)));
     assert!(plist.contains("--sandbox-profile")); assert!(!plist.contains("--dev"));
-    let provision=depot_enclave::launchd::provision_script(&layout);
+    let provision=mcp_enclave::launchd::provision_script(&layout);
     assert!(provision.contains(&format!("mkuser {GATEWAY_ACCOUNT} {GATEWAY_UID} {GATEWAY_GID}")));
     assert!(provision.contains(&format!("addmember {} {GATEWAY_ACCOUNT}",DaemonId::AgentRuntime.client_group())));
     assert!(provision.contains("mkdirp /var/run/enclave/gateway _enclaveingress _enclaveingress 0755"));
-    let profile=depot_enclave::launchd::gateway_sandbox_profile(&layout);
+    let profile=mcp_enclave::launchd::gateway_sandbox_profile(&layout);
     assert!(profile.contains("(deny default)"));
     assert!(profile.contains("(remote unix-socket (literal \"/private/var/run/enclave/ifc/ifc.sock\"))"));
     assert!(!profile.contains("tcp"));assert!(!profile.contains("udp"));
@@ -64,10 +64,10 @@ impl CliFixture {
         let path=self.root.join("plan with spaces $(ignored).star");
         std::fs::write(&path,"0").unwrap();
         // The CLI takes argument vectors, never a shell. Metacharacters remain data.
-        std::process::Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+        std::process::Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
             .args(["--dev","--json","--state-dir"]).arg(&self.root)
             .args(["turn","execute","--directive","inspect $(ignored)","--source"]).arg(path)
-            .args(["--tool","depot://fixture/read","--budget-mb","0"]).output().unwrap()
+            .args(["--tool","mcp://fixture/read","--budget-mb","0"]).output().unwrap()
     }
 }
 impl Drop for CliFixture {
@@ -81,7 +81,7 @@ fn actual_cli_routes_explicit_execution_and_retries_finish_under_same_process() 
     assert_eq!(receipt["status"],"executed");assert_eq!(receipt["references_reclaimed"],true);
     let requests=f.requests.lock().unwrap();assert_eq!(requests.len(),4);
     let owner=&requests[0].0;assert!(owner.pid.is_some());assert!(requests.iter().all(|(peer,_)|peer==owner));
-    assert!(matches!(&requests[0].1,Request::SubmitExecutableTurn {turn,tools,..} if turn.directive_short=="inspect $(ignored)" && tools[0].name=="depot://fixture/read"));
+    assert!(matches!(&requests[0].1,Request::SubmitExecutableTurn {turn,tools,..} if turn.directive_short=="inspect $(ignored)" && tools[0].name=="mcp://fixture/read"));
     assert!(matches!(&requests[1].1,Request::ExecuteTurnPlan {source,..} if source=="0"));
     assert!(matches!(&requests[2].1,Request::FinishTurn {cancelled:false,..}));
     assert!(matches!(&requests[3].1,Request::FinishTurn {cancelled:false,..}));

@@ -70,7 +70,7 @@ pub use darwin::DarwinSep;
 
 /// The real Secure Enclave agent (GAP-15), as chosen by the bare-metal spike.
 ///
-/// The spike (`depot-enclave sep-spike`, FS-703 §8.2.4) showed on Apple silicon
+/// The spike (`mcp-enclave sep-spike`, FS-703 §8.2.4) showed on Apple silicon
 /// that without a provisioning profile the ADR-010 design — permanent keys
 /// in the Data Protection Keychain — fails with `-34018` in every context,
 /// while a non-permanent SEP key whose SEP-wrapped token object
@@ -220,7 +220,7 @@ mod darwin {
                 fail!(
                     EPERM,
                     "ENROLLMENT_REQUIRED",
-                    "tier key {name} is not enrolled; run depot-enclave vault enroll"
+                    "tier key {name} is not enrolled; run mcp-enclave vault enroll"
                 );
             }
             let blob = std::fs::read(&blob_p)
@@ -444,7 +444,7 @@ mod tests {
         #[cfg(target_os = "macos")]
         {
             let tmp = std::path::PathBuf::from(format!(
-                "/tmp/depot-test-bio-{:x}.json",
+                "/tmp/mcp-test-bio-{:x}.json",
                 enclave_core::rng::u64()
             ));
             std::fs::write(&tmp, b"not json").unwrap();

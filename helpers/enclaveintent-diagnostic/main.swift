@@ -128,6 +128,7 @@ final class DiagnosticDelegate: NSObject, NSApplicationDelegate {
             case .timedOut: emit("TIMED_OUT", code: 4, fields: ["biometric_attempted": NSNull()])
             case .occluded: emit("OCCLUDED", code: 5, fields: ["biometric_attempted": NSNull()])
             case .reportSuspicious: emit("REPORTED_SUSPICIOUS", code: 6, fields: ["biometric_attempted": NSNull()])
+            case .screenLocked: emit("SCREEN_LOCKED", code: 7, fields: ["biometric_attempted": NSNull()])
             }
         }
     }

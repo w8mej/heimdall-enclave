@@ -1,0 +1,9 @@
+# .semgrepignore - Ignored paths and patterns for Semgrep SAST scans
+target/
+.trunk/
+.git/
+.cargo/
+*.swp
+*.tmp
+build/
+tests/

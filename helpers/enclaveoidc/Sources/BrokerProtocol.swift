@@ -8,11 +8,15 @@ import Security
 enum BrokerFailure: Error { case refused }
 
 enum BrokerSession {
+    /// No SDK constant exists for the audit session id; this is the key
+    /// CoreGraphics actually uses (note the double S, as in the SDK's
+    /// `kCGSessionUserIDKey` value "kCGSSessionUserIDKey").
+    static let auditIDKey = "kCGSSessionAuditIDKey"
     static func current() -> (UInt32, UInt32)? {
         guard PeerIdentity.isCurrentConsole(),
               let session = CGSessionCopyCurrentDictionary() as? [String: Any],
-              let user = session["kCGSessionUserIDKey"] as? NSNumber,
-              let audit = session["kCGSessionAuditIDKey"] as? NSNumber,
+              let user = session[kCGSessionUserIDKey as String] as? NSNumber,
+              let audit = session[Self.auditIDKey] as? NSNumber,
               let uid = UInt32(exactly: user.int64Value), uid == getuid(),
               let asid = UInt32(exactly: audit.int64Value), asid != 0, asid != UInt32.max else { return nil }
         return (uid, asid)
@@ -206,7 +210,7 @@ struct BrokerRequest {
         guard nonce.utf8.count == 43, nonce.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 }),
               digest.utf8.count == 64, digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
               !boot.isEmpty, boot.utf8.count <= 128, boot.utf8.allSatisfy({ (32...126).contains($0) }),
-              start <= now, now < deadline, deadline > start, deadline - start <= 10_000_000_000,
+              start <= now, now < deadline, deadline > start, deadline - start <= 60_000_000_000,  // custody OIDC_STEP_UP_BUDGET_NS
               uid == identity.console_uid, audit == identity.audit_session_id,
               BrokerSession.matches(uid, audit), issuer == oauth.issuer, audience == oauth.audience else { throw BrokerFailure.refused }
     }

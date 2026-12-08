@@ -1,0 +1,7 @@
+# The only future-incompatibility advisory in the dependency graph comes from
+# `proc-macro-error2` (pulled in by `biscuit-quote`, biscuit-auth's default
+# `datalog-macro` feature, which cannot be disabled in biscuit-auth 6.0.0
+# because the no-macro build fails upstream). It is not depot code; it is
+# tracked in docs/IMPLEMENTATION_LEDGER.md and re-evaluated on every bump.
+[future-incompat-report]
+frequency = "never"

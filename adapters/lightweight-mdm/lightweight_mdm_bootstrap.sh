@@ -5,18 +5,14 @@
 # Installation/verification are synchronous; only hydration is detached.
 set -eu
 
-CLI="${ENCLAVE_CLI:-/opt/enterprise/enclave/bin/depot-enclave}"
+CLI="${ENCLAVE_CLI:-/opt/enterprise/enclave/bin/mcp-enclave}"
 PROFILE="${1:-L3}"
 TARGET="${2:-llada-8b-instruct}"
-case "$PROFILE" in L1 | L2 | L3) ;; *)
-	echo "lightweight-mdm: invalid profile"
-	exit 2
-	;;
-esac
+case "$PROFILE" in L1|L2|L3) ;; *) echo "lightweight-mdm: invalid profile"; exit 2 ;; esac
 
 if [ ! -x "$CLI" ]; then
-	echo "lightweight-mdm: depot-enclave binary not found at $CLI"
-	exit 20
+  echo "lightweight-mdm: mcp-enclave binary not found at $CLI"
+  exit 20
 fi
 
 # Execute idempotent install

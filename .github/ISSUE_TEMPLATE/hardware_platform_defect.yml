@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Heimdall-Enclave relies on deep Darwin kernel and Apple Silicon hardware primitives (Apple Secure Enclave, Touch ID biometric evaluation, Mach exception ports, Seatbelt `.sb` sandbox profiles, and kernel Packet Filter `pfctl`).
-
+        
         Use this template to file hardware-level regressions, Mach IPC faults, or platform compatibility defects.
   - type: dropdown
     id: soc_model

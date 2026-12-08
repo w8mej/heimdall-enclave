@@ -5,7 +5,13 @@
   "description": "Job descriptor for detached model weight hydration worker (FS-706 §3.3, D-R8).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["job_id", "target", "profile", "created_at", "source"],
+  "required": [
+    "job_id",
+    "target",
+    "profile",
+    "created_at",
+    "source"
+  ],
   "properties": {
     "job_id": {
       "type": "string",

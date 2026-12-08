@@ -77,7 +77,7 @@ fn setup_pdp(
 
 fn tool() -> ToolResource {
     ToolResource {
-        name: "depot://postgres/select_bounded".into(),
+        name: "mcp://postgres/select_bounded".into(),
         action_class: ActionClass::A1,
         sink_clearance: enclave_core::Conf::C2,
         namespace: "dev-billing".into(),

@@ -79,29 +79,20 @@ impl Fixture {
         assert!(slots.windows(2).all(|pair| pair[0] < pair[1]));
         let next_slot = slots.last().unwrap().checked_add(1).unwrap();
         let target = std::env::temp_dir();
-        let directory = Directory(
-            target
-                .canonicalize()
-                .unwrap()
-                .join(format!("rr-{:x}", enclave_core::rng::u64())),
-        );
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&directory.0)
-            .unwrap();
+        let directory = Directory(target.canonicalize().unwrap().join(format!(
+            "rr-{:x}", enclave_core::rng::u64()
+        )));
+        std::fs::DirBuilder::new().mode(0o700).create(&directory.0).unwrap();
         let epoch = enclave_core::seq::new_boot_epoch_id();
         let other = enclave_core::seq::new_boot_epoch_id();
         let signed = enclave_crypto::epoch::EpochSigner::random().sign(&epoch);
         let journal_root = directory.0.join("logs");
         let vault = DaemonId::CustodyVault;
-        let path = journal_root
-            .join(vault.dir_name())
+        let path = journal_root.join(vault.dir_name())
             .join(format!("{}-audit.jsonl", vault.plist_suffix()));
         let mut journal = AuditJournal::open(&path, vault, epoch.clone()).unwrap();
         for &slot in slots {
-            journal
-                .append(slot, json!({"event":"SCRUB_TEXT", "slot":slot}))
-                .unwrap();
+            journal.append(slot, json!({"event":"SCRUB_TEXT", "slot":slot})).unwrap();
         }
         drop(journal);
         let mut config = ZkConfig::new(Profile::L2, directory.0.join("state"));
@@ -112,59 +103,30 @@ impl Fixture {
         let received = Arc::new(AtomicUsize::new(0));
         let fetched = Arc::new(AtomicUsize::new(0));
         let prepared = Arc::new(AtomicUsize::new(0));
-        let service = ZkService::start(
-            config,
-            Box::new(ResourcePeers {
-                epoch: signed,
-                received: received.clone(),
-                acknowledge,
-                next_slot,
-                fetched: fetched.clone(),
-                prepared: prepared.clone(),
-            }),
-        )
-        .unwrap();
-        Self {
-            _directory: directory,
-            service,
-            epoch,
-            other,
-            received,
-            fetched,
-            prepared,
-        }
+        let service = ZkService::start(config, Box::new(ResourcePeers {
+            epoch: signed,
+            received: received.clone(),
+            acknowledge,
+            next_slot,
+            fetched: fetched.clone(),
+            prepared: prepared.clone(),
+        })).unwrap();
+        Self { _directory: directory, service, epoch, other, received, fetched, prepared }
     }
 
     fn request(&self) -> ProveEpochRequest {
-        ProveEpochRequest {
-            boot_epoch_id: self.epoch.clone(),
-            s_start: 1,
-            s_end: 1,
-        }
+        ProveEpochRequest { boot_epoch_id: self.epoch.clone(), s_start: 1, s_end: 1 }
     }
 
-    fn stream(
-        &self,
-        epoch: &str,
-        folds: Vec<WitnessFold>,
-    ) -> EnclaveResult<WitnessChannelResponse> {
-        dispatch_witness_request(
-            &self.service,
-            WitnessChannelRequest::StreamWitness {
-                boot_epoch_id: epoch.into(),
-                folds,
-            },
-        )
+    fn stream(&self, epoch: &str, folds: Vec<WitnessFold>) -> EnclaveResult<WitnessChannelResponse> {
+        dispatch_witness_request(&self.service, WitnessChannelRequest::StreamWitness {
+            boot_epoch_id: epoch.into(), folds,
+        })
     }
 
     fn slots(&self, epoch: &str) -> Vec<u64> {
-        let snapshot = self
-            .service
-            .lock()
-            .unwrap()
-            .streamed_witnesses
-            .snapshot_range(epoch, 0, u64::MAX)
-            .unwrap();
+        let snapshot = self.service.lock().unwrap().streamed_witnesses
+            .snapshot_range(epoch, 0, u64::MAX).unwrap();
         let (mut folds, lease) = snapshot.into_parts();
         let mut slots: Vec<_> = folds.iter().map(|fold| fold.rpc_seq_u64).collect();
         slots.sort_unstable();
@@ -191,27 +153,18 @@ fn fold(slot: u64) -> WitnessFold {
 #[test]
 fn resource_dispatch_refuses_complete_overbudget_batch_without_ack_or_partial_insert() {
     let fixture = Fixture::new(true);
-    assert_eq!(
-        fixture.stream(&fixture.epoch, vec![fold(1)]).unwrap(),
-        WitnessChannelResponse::Ack
-    );
+    assert_eq!(fixture.stream(&fixture.epoch, vec![fold(1)]).unwrap(), WitnessChannelResponse::Ack);
     let held = {
         let state = fixture.service.lock().unwrap();
         let usage = state.streamed_witnesses.usage();
-        state
-            .streamed_witnesses
-            .reserve_owned_capacity(usage.limit_bytes - usage.registered_capacity_bytes)
-            .unwrap()
+        state.streamed_witnesses.reserve_owned_capacity(
+            usage.limit_bytes - usage.registered_capacity_bytes
+        ).unwrap()
     };
     let before = fixture.service.lock().unwrap().streamed_witnesses.usage();
-    let error = fixture
-        .stream(&fixture.other, vec![fold(2), fold(3)])
-        .unwrap_err();
+    let error = fixture.stream(&fixture.other, vec![fold(2), fold(3)]).unwrap_err();
     assert!(error.is("WITNESS_CAPACITY_FULL"));
-    assert_eq!(
-        fixture.service.lock().unwrap().streamed_witnesses.usage(),
-        before
-    );
+    assert_eq!(fixture.service.lock().unwrap().streamed_witnesses.usage(), before);
     drop(held);
     assert_eq!(fixture.slots(&fixture.epoch), vec![1]);
     assert!(fixture.slots(&fixture.other).is_empty());
@@ -223,26 +176,12 @@ fn resource_dispatch_refuses_complete_overbudget_batch_without_ack_or_partial_in
 fn resource_dispatch_supplies_committed_floor_and_rejects_mixed_stale_batch() {
     let fixture = Fixture::new(true);
     fixture.stream(&fixture.epoch, vec![fold(3)]).unwrap();
-    fixture
-        .service
-        .lock()
-        .unwrap()
-        .proven
-        .insert(fixture.epoch.clone(), 1);
+    fixture.service.lock().unwrap().proven.insert(fixture.epoch.clone(), 1);
     let before = fixture.service.lock().unwrap().streamed_witnesses.usage();
-    assert!(fixture
-        .stream(&fixture.epoch, vec![fold(1), fold(4)])
-        .unwrap_err()
-        .is("WITNESS_ALREADY_PROVEN"));
-    assert_eq!(
-        fixture.service.lock().unwrap().streamed_witnesses.usage(),
-        before
-    );
+    assert!(fixture.stream(&fixture.epoch, vec![fold(1), fold(4)]).unwrap_err().is("WITNESS_ALREADY_PROVEN"));
+    assert_eq!(fixture.service.lock().unwrap().streamed_witnesses.usage(), before);
     assert_eq!(fixture.slots(&fixture.epoch), vec![3]);
-    assert_eq!(
-        fixture.service.lock().unwrap().proven.get(&fixture.epoch),
-        Some(&1)
-    );
+    assert_eq!(fixture.service.lock().unwrap().proven.get(&fixture.epoch), Some(&1));
 }
 
 #[test]
@@ -250,14 +189,9 @@ fn resource_derived_snapshot_lease_survives_real_wipe_dispatch_until_data_owner_
     let fixture = Fixture::new(true);
     fixture.stream(&fixture.epoch, vec![fold(1)]).unwrap();
     let derived = fixture.service.derive_chunks(&fixture.request()).unwrap();
-    assert!(
-        matches!(&derived.chunks[0].0[0], Derived::Fold { seq:1, scrubbed, .. }
-        if scrubbed == b"[REDACTED_EMAIL]")
-    );
-    fixture
-        .service
-        .handle(&PeerCredentials::local(0, 0), ZkRequest::Wipe)
-        .unwrap();
+    assert!(matches!(&derived.chunks[0].0[0], Derived::Fold { seq:1, scrubbed, .. }
+        if scrubbed == b"[REDACTED_EMAIL]"));
+    fixture.service.handle(&PeerCredentials::local(0, 0), ZkRequest::Wipe).unwrap();
     let usage = fixture.service.lock().unwrap().streamed_witnesses.usage();
     assert_eq!(usage.retained_entries, 0);
     assert_eq!(usage.retained_capacity_bytes, 0);
@@ -265,27 +199,16 @@ fn resource_derived_snapshot_lease_survives_real_wipe_dispatch_until_data_owner_
     // The allocation remains active by design. This does not claim that wipe
     // erased an active clone or that its proof could pass the release fence.
     drop(derived);
-    assert_eq!(
-        fixture
-            .service
-            .lock()
-            .unwrap()
-            .streamed_witnesses
-            .usage()
-            .registered_capacity_bytes,
-        0
-    );
+    assert_eq!(fixture.service.lock().unwrap().streamed_witnesses.usage().registered_capacity_bytes, 0);
 }
 
 #[test]
 fn resource_actual_acknowledged_proof_retires_exact_range_preserving_unproved_witnesses() {
     let fixture = Fixture::new(true);
-    fixture
-        .stream(&fixture.epoch, vec![fold(1), fold(2)])
-        .unwrap();
+    fixture.stream(&fixture.epoch, vec![fold(1), fold(2)]).unwrap();
     fixture.stream(&fixture.other, vec![fold(3)]).unwrap();
     let (response, _) = fixture.service.prove(&fixture.request()).unwrap();
-    assert!(matches!(response, ZkResponse::Proven { relayed: true, .. }));
+    assert!(matches!(response, ZkResponse::Proven { relayed:true, .. }));
     assert_eq!(fixture.received.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.slots(&fixture.epoch), vec![2]);
     assert_eq!(fixture.slots(&fixture.other), vec![3]);
@@ -293,10 +216,7 @@ fn resource_actual_acknowledged_proof_retires_exact_range_preserving_unproved_wi
     assert_eq!(state.proven.get(&fixture.epoch), Some(&1));
     let usage = state.streamed_witnesses.usage();
     assert_eq!(usage.retained_entries, 2);
-    assert_eq!(
-        usage.registered_capacity_bytes,
-        usage.retained_capacity_bytes
-    );
+    assert_eq!(usage.registered_capacity_bytes, usage.retained_capacity_bytes);
     assert!(!fixture.service.relay_failed.load(Ordering::SeqCst));
     assert!(!fixture.service.relay_debt_path.exists());
 }
@@ -304,9 +224,7 @@ fn resource_actual_acknowledged_proof_retires_exact_range_preserving_unproved_wi
 #[test]
 fn resource_actual_lost_ack_keeps_inputs_and_progress_while_latching_delivery_debt() {
     let fixture = Fixture::new(false);
-    fixture
-        .stream(&fixture.epoch, vec![fold(1), fold(2)])
-        .unwrap();
+    fixture.stream(&fixture.epoch, vec![fold(1), fold(2)]).unwrap();
     let before = fixture.service.lock().unwrap().streamed_witnesses.usage();
     assert!(fixture.service.prove(&fixture.request()).is_err());
     assert_eq!(fixture.received.load(Ordering::SeqCst), 1);
@@ -320,26 +238,16 @@ fn resource_actual_lost_ack_keeps_inputs_and_progress_while_latching_delivery_de
     assert!(fixture.service.relay_debt_path.exists());
 }
 
+
 #[test]
 fn progress_actual_gap_refuses_before_fetch_or_relay_and_contiguous_recovery_preserves_inputs() {
     let fixture = Fixture::with_slots(true, &[1, 2, 3, 4]);
-    fixture
-        .stream(&fixture.epoch, (1..=4).map(fold).collect())
-        .unwrap();
-    let prove = |s_start, s_end| {
-        fixture.service.handle(
-            &PeerCredentials::local(0, 0),
-            ZkRequest::ProveEpoch(Box::new(ProveEpochRequest {
-                boot_epoch_id: fixture.epoch.clone(),
-                s_start,
-                s_end,
-            })),
-        )
-    };
-    assert!(matches!(
-        prove(1, 1).unwrap(),
-        ZkResponse::Proven { relayed: true, .. }
-    ));
+    fixture.stream(&fixture.epoch, (1..=4).map(fold).collect()).unwrap();
+    let prove = |s_start, s_end| fixture.service.handle(&PeerCredentials::local(0, 0),
+        ZkRequest::ProveEpoch(Box::new(ProveEpochRequest {
+            boot_epoch_id: fixture.epoch.clone(), s_start, s_end,
+        })));
+    assert!(matches!(prove(1, 1).unwrap(), ZkResponse::Proven { relayed:true, .. }));
     assert_eq!(fixture.received.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.fetched.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.prepared.load(Ordering::SeqCst), 1);
@@ -347,13 +255,8 @@ fn progress_actual_gap_refuses_before_fetch_or_relay_and_contiguous_recovery_pre
     let (j_state, anchors, proven, usage, seq) = {
         let state = fixture.service.lock().unwrap();
         assert_eq!(state.proven.get(&fixture.epoch), Some(&1));
-        (
-            state.j_state,
-            state.anchors.clone(),
-            state.proven.clone(),
-            state.streamed_witnesses.usage(),
-            state.seq.current(),
-        )
+        (state.j_state, state.anchors.clone(), state.proven.clone(),
+            state.streamed_witnesses.usage(), state.seq.current())
     };
     let audit_path = fixture._directory.0.join("auditor.jsonl");
     let audit = std::fs::read(&audit_path).unwrap();
@@ -362,9 +265,7 @@ fn progress_actual_gap_refuses_before_fetch_or_relay_and_contiguous_recovery_pre
     for (start, end) in [(3, 3), (3, 4)] {
         match prove(start, end) {
             Err(error) => assert!(error.is("EPOCH_RANGE_GAP"), "{error}"),
-            Ok(_) => {
-                panic!("actual skipped-range proof unexpectedly succeeded before covering slot 2")
-            }
+            Ok(_) => panic!("actual skipped-range proof unexpectedly succeeded before covering slot 2"),
         }
         let state = fixture.service.lock().unwrap();
         assert_eq!(state.j_state, j_state);
@@ -373,81 +274,40 @@ fn progress_actual_gap_refuses_before_fetch_or_relay_and_contiguous_recovery_pre
         assert_eq!(state.streamed_witnesses.usage(), usage);
         assert_eq!(state.seq.current(), seq);
         drop(state);
-        assert_eq!(
-            fixture.fetched.load(Ordering::SeqCst),
-            1,
-            "gap must refuse before witness fetch"
-        );
-        assert_eq!(
-            fixture.prepared.load(Ordering::SeqCst),
-            1,
-            "gap must refuse before relay preparation"
-        );
-        assert_eq!(
-            fixture.received.load(Ordering::SeqCst),
-            1,
-            "no skipped-range frame may transfer"
-        );
+        assert_eq!(fixture.fetched.load(Ordering::SeqCst), 1, "gap must refuse before witness fetch");
+        assert_eq!(fixture.prepared.load(Ordering::SeqCst), 1, "gap must refuse before relay preparation");
+        assert_eq!(fixture.received.load(Ordering::SeqCst), 1, "no skipped-range frame may transfer");
         assert_eq!(fixture.slots(&fixture.epoch), vec![2, 3, 4]);
-        assert_eq!(
-            std::fs::read(&audit_path).unwrap(),
-            audit,
-            "no gap success journal event"
-        );
+        assert_eq!(std::fs::read(&audit_path).unwrap(), audit, "no gap success journal event");
         assert!(!fixture.service.relay_failed.load(Ordering::SeqCst));
         assert!(!fixture.service.relay_debt_path.exists());
         assert!(!fixture.service.fence_debt_path.exists());
     }
     // Previously refused gaps must not poison supported contiguous progress.
-    assert!(matches!(
-        prove(2, 4).unwrap(),
-        ZkResponse::Proven { relayed: true, .. }
-    ));
+    assert!(matches!(prove(2, 4).unwrap(), ZkResponse::Proven { relayed:true, .. }));
     assert_eq!(fixture.received.load(Ordering::SeqCst), 2);
     assert_eq!(fixture.fetched.load(Ordering::SeqCst), 2);
     assert_eq!(fixture.prepared.load(Ordering::SeqCst), 2);
     assert!(fixture.slots(&fixture.epoch).is_empty());
-    assert_eq!(
-        fixture.service.lock().unwrap().proven.get(&fixture.epoch),
-        Some(&4)
-    );
+    assert_eq!(fixture.service.lock().unwrap().proven.get(&fixture.epoch), Some(&4));
     assert!(!fixture.service.relay_debt_path.exists());
 }
 
 #[test]
 fn progress_actual_first_nonzero_range_overlap_and_next_range_keep_existing_contract() {
     let fixture = Fixture::with_slots(true, &[7, 8, 9]);
-    fixture
-        .stream(&fixture.epoch, (7..=9).map(fold).collect())
-        .unwrap();
-    let prove = |s_start, s_end| {
-        fixture.service.handle(
-            &PeerCredentials::local(0, 0),
-            ZkRequest::ProveEpoch(Box::new(ProveEpochRequest {
-                boot_epoch_id: fixture.epoch.clone(),
-                s_start,
-                s_end,
-            })),
-        )
-    };
+    fixture.stream(&fixture.epoch, (7..=9).map(fold).collect()).unwrap();
+    let prove = |s_start, s_end| fixture.service.handle(&PeerCredentials::local(0, 0),
+        ZkRequest::ProveEpoch(Box::new(ProveEpochRequest {
+            boot_epoch_id: fixture.epoch.clone(), s_start, s_end,
+        })));
     // BootEpoch has no authenticated initial-slot field. This bounded repair
     // preserves first-range policy; it must not silently invent start 0 or 1.
-    assert!(matches!(
-        prove(7, 7).unwrap(),
-        ZkResponse::Proven { relayed: true, .. }
-    ));
-    assert_eq!(
-        fixture.service.lock().unwrap().proven.get(&fixture.epoch),
-        Some(&7)
-    );
+    assert!(matches!(prove(7, 7).unwrap(), ZkResponse::Proven { relayed:true, .. }));
+    assert_eq!(fixture.service.lock().unwrap().proven.get(&fixture.epoch), Some(&7));
     let (j_state, anchors, usage, seq) = {
         let state = fixture.service.lock().unwrap();
-        (
-            state.j_state,
-            state.anchors.clone(),
-            state.streamed_witnesses.usage(),
-            state.seq.current(),
-        )
+        (state.j_state, state.anchors.clone(), state.streamed_witnesses.usage(), state.seq.current())
     };
     match prove(7, 8) {
         Err(error) => assert!(error.is("EPOCH_ALREADY_PROVEN"), "{error}"),
@@ -464,18 +324,12 @@ fn progress_actual_first_nonzero_range_overlap_and_next_range_keep_existing_cont
     assert_eq!(fixture.fetched.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.prepared.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.slots(&fixture.epoch), vec![8, 9]);
-    assert!(matches!(
-        prove(8, 9).unwrap(),
-        ZkResponse::Proven { relayed: true, .. }
-    ));
+    assert!(matches!(prove(8, 9).unwrap(), ZkResponse::Proven { relayed:true, .. }));
     assert_eq!(fixture.received.load(Ordering::SeqCst), 2);
     assert_eq!(fixture.fetched.load(Ordering::SeqCst), 2);
     assert_eq!(fixture.prepared.load(Ordering::SeqCst), 2);
     assert!(fixture.slots(&fixture.epoch).is_empty());
-    assert_eq!(
-        fixture.service.lock().unwrap().proven.get(&fixture.epoch),
-        Some(&9)
-    );
+    assert_eq!(fixture.service.lock().unwrap().proven.get(&fixture.epoch), Some(&9));
     assert!(!fixture.service.relay_failed.load(Ordering::SeqCst));
     assert!(!fixture.service.relay_debt_path.exists());
 }

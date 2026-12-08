@@ -22,5 +22,7 @@
   "padded_frame_bytes": 327680,
   "cohort_size": 48,
   "heartbeat": false,
-  "hardware_batch_anchor_sigs": ["3045"]
+  "hardware_batch_anchor_sigs": [
+    "3045"
+  ]
 }

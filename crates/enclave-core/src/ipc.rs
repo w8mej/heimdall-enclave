@@ -57,6 +57,10 @@ pub struct ServeLimits {
     /// A frame — including the wait for its first byte — must arrive within
     /// this deadline, however slowly the peer trickles bytes.
     pub frame_deadline: Duration,
+    /// The one peer UID whose connection may stay open idle between frames:
+    /// root, for the supervisor's held wipe channel (wipe fan-out option C).
+    /// Its frames still have `frame_deadline` once the first byte arrives.
+    pub held_peer_uid: Option<u32>,
 }
 
 impl ServeLimits {
@@ -80,6 +84,7 @@ impl ServeLimits {
             },
             inflight_bytes,
             frame_deadline: IO_TIMEOUT,
+            held_peer_uid: Some(0),
         }
     }
 }
@@ -92,6 +97,7 @@ impl Default for ServeLimits {
             max_per_uid: MAX_CONNECTIONS,
             inflight_bytes: 4 * MAX_FRAME,
             frame_deadline: IO_TIMEOUT,
+            held_peer_uid: Some(0),
         }
     }
 }
@@ -158,8 +164,13 @@ fn read_exact_by(
         if left.is_zero() {
             fail!(ETIMEDOUT, "IPC_FRAME_DEADLINE");
         }
-        s.set_read_timeout(Some(left))
-            .map_err(|e| err!(EIO, "IPC_READ", "{e}"))?;
+        // macOS refuses SO_RCVTIMEO (EINVAL) once the peer has closed. A read
+        // then cannot block (buffered bytes, then EOF), so it needs no bound.
+        match s.set_read_timeout(Some(left)) {
+            Ok(()) => {}
+            Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {}
+            Err(e) => return Err(err!(EIO, "IPC_READ", "{e}")),
+        }
         match s.read(buf) {
             Ok(0) => fail!(EIO, "IPC_READ", "peer closed"),
             Ok(n) => buf = &mut buf[n..],
@@ -209,6 +220,19 @@ fn read_frame_limited<'a>(
         read_exact_by(s, &mut c.buf[start..], deadline)?;
     }
     Ok(c)
+}
+
+/// Block until `s` has bytes or a hang-up to read. False if the wait failed.
+fn wait_readable(s: &UnixStream) -> bool {
+    let mut fd = libc::pollfd { fd: s.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    loop {
+        // SAFETY: one valid pollfd for an fd owned by `s`.
+        match unsafe { libc::poll(&mut fd, 1, -1) } {
+            1 => return true,
+            -1 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {}
+            _ => return false,
+        }
+    }
 }
 
 /// Kernel-attested peer identity.
@@ -996,8 +1020,17 @@ where
             return Ok(());
         }
     };
+    let held = limits.held_peer_uid == Some(peer.uid);
     loop {
         drop(take_reply_resources());
+        // Nothing deferred may outlive its request (see SyncAfterReply).
+        crate::audit::finish_deferred_syncs();
+        // A held peer's connection waits idle for its next request; the
+        // frame deadline starts when that request's first byte arrives.
+        if held && !wait_readable(&s) { return Ok(()); }
+        // The supervisor's held connections carry only wipes: time each one
+        // from its first byte (B8.3: every daemon missed a logout wipe).
+        let arrived = held.then(Instant::now);
         let frame = match read_frame_limited(&mut s, limits, stats) {
             Ok(f) => f,
             Err(e) => {
@@ -1010,6 +1043,11 @@ where
                 return Ok(());
             }
         };
+        let read_done = Instant::now();
+        if let Some(arrived) = arrived {
+            // Before handling: a daemon killed mid-request still shows it arrived.
+            eprintln!("HELD_REQUEST_RECEIVED peer_uid={} read_us={}", peer.uid, read_done.duration_since(arrived).as_micros());
+        }
         // The frame stays charged to the budget until its reply is written.
         let reply = match from_cbor::<Req>(&frame.buf).and_then(|req| {
             let fds = match fd_count(&req) {
@@ -1025,6 +1063,14 @@ where
             Ok(r) => Reply::Ok(r),
             Err(e) => Reply::Err(e),
         };
+        if let Some(arrived) = arrived {
+            eprintln!("HELD_REQUEST peer_uid={} read_us={} handled_us={} ok={}", peer.uid,
+                read_done.duration_since(arrived).as_micros(), read_done.elapsed().as_micros(),
+                matches!(reply, Reply::Ok(_)));
+        }
+        // A wipe's audit lines are fully synced after its reply has gone
+        // out (or on any early return): see audit::defer_sync_until_reply.
+        let _sync_after_reply = SyncAfterReply;
         // Take resources BEFORE any fallible serialization/write. No stale
         // descriptor or permit can survive an error into another request.
         let resources=take_reply_resources();
@@ -1035,9 +1081,16 @@ where
         if ok {
             if let Some(permit)=&resources.permit {
                 // If Wipe fenced while queued, emit an error without any FD.
-                if let Err(error)=permit.release(|| write_release_before(&mut s,&bytes,&fds,permit.handoff_deadline,permit.handoff_boot_deadline)) {
-                    // A failed/partial handoff is never followed by a second
+                let mut started=false;
+                if let Err(error)=permit.release(|| {started=true;write_release_before(&mut s,&bytes,&fds,permit.handoff_deadline,permit.handoff_boot_deadline)}) {
+                    // Reason codes only: never reply bytes, keys or paths.
+                    eprintln!("IPC_RELEASE_REFUSED unix={} phase={} reason={}",
+                        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0,|d|d.as_secs()),if started {"during_send"} else {"before_send"},error.reason);
+                    // Refused before any reply byte left: the peer gets the
+                    // reason as its only frame, with no descriptors. A
+                    // failed/partial handoff is never followed by a second
                     // frame: close the connection; no stale success retry.
+                    if !started { let _=write_frame(&mut s,&to_cbor(&Reply::<()>::Err(error.clone()))?); }
                     return Err(error);
                 }
             } else {
@@ -1047,6 +1100,12 @@ where
         } else { write_frame(&mut s,&bytes)?; }
         drop(frame);
     }
+}
+
+/// Runs [`crate::audit::finish_deferred_syncs`] when the reply path ends.
+struct SyncAfterReply;
+impl Drop for SyncAfterReply {
+    fn drop(&mut self) { crate::audit::finish_deferred_syncs(); }
 }
 
 thread_local! {
@@ -1076,12 +1135,13 @@ pub struct ReleasePermit {
     serial: Arc<std::sync::Mutex<()>>,
     validate: Arc<dyn Fn() -> EnclaveResult<()> + Send + Sync>,
     preflight: Option<Arc<dyn Fn() -> EnclaveResult<()> + Send + Sync>>,
+    renewal: Option<Arc<dyn Fn() -> EnclaveResult<()> + Send + Sync>>,
     handoff_deadline: Option<Instant>,
     handoff_boot_deadline: Option<HandoffBootDeadline>,
 }
 impl ReleasePermit {
     /// Bind a captured generation to its service-owned cancellation mutex.
-    pub fn new(serial: Arc<std::sync::Mutex<()>>, validate: Arc<dyn Fn() -> EnclaveResult<()> + Send + Sync>) -> Self { Self { serial, validate, preflight: None, handoff_deadline: None, handoff_boot_deadline: None } }
+    pub fn new(serial: Arc<std::sync::Mutex<()>>, validate: Arc<dyn Fn() -> EnclaveResult<()> + Send + Sync>) -> Self { Self { serial, validate, preflight: None, renewal: None, handoff_deadline: None, handoff_boot_deadline: None } }
     /// Preserve an enclosing ceremony's exclusive deadline through the actual
     /// socket handoff. This may shorten, never extend, the release timeout.
     pub fn with_handoff_deadline(mut self, deadline: Instant) -> Self {
@@ -1102,7 +1162,14 @@ impl ReleasePermit {
     pub fn with_preflight(mut self, preflight: Arc<dyn Fn() -> EnclaveResult<()> + Send + Sync>) -> Self {
         self.preflight=Some(preflight); self
     }
+    /// Refresh short-lived authority (for example a custody lease that aged
+    /// while the handler worked) before the first check. Runs outside the
+    /// release mutex; `validate` still decides, before and under the lock.
+    pub fn with_renewal(mut self, renewal: Arc<dyn Fn() -> EnclaveResult<()> + Send + Sync>) -> Self {
+        self.renewal=Some(renewal); self
+    }
     fn release(&self, send: impl FnOnce() -> EnclaveResult<()>) -> EnclaveResult<()> {
+        if let Some(renewal)=&self.renewal {renewal()?;}
         (self.validate)()?;
         if let Some(preflight)=&self.preflight {preflight()?;}
         let _guard=self.serial.lock().map_err(|_|err!(EIO,"IPC_RELEASE_LOCK"))?;
@@ -1946,6 +2013,12 @@ impl Client {
         recv_fds(&self.stream, max)
     }
 
+    /// The connection stream, for frame-level exchanges that split sending
+    /// from receiving (the supervisor's wipe fan-out).
+    pub(crate) fn stream_mut(&mut self) -> &mut UnixStream {
+        &mut self.stream
+    }
+
     /// Set read and write timeouts on the underlying connection stream.
     pub fn set_timeout(&mut self, timeout: Option<std::time::Duration>) -> EnclaveResult<()> {
         self.stream
@@ -2502,7 +2575,104 @@ mod tests {
                 .unwrap(),
             format!("100000:{}", geteuid())
         );
+        // The server releases a frame's charge just after writing its reply,
+        // so the client can see the reply first; allow that short window.
+        let released = Instant::now() + Duration::from_secs(2);
+        while stats.inflight.load(Ordering::SeqCst) != 0 && Instant::now() < released {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(stats.inflight.load(Ordering::SeqCst), 0);
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_held_peer_connection_outlives_the_frame_deadline_while_idle() {
+        // The supervisor's wipe channel (option C) stays open between events.
+        // Only the held peer waits unbounded for a frame's first byte; the
+        // frame itself still has the deadline once it starts.
+        let limits = ServeLimits {
+            frame_deadline: Duration::from_millis(200),
+            held_peer_uid: Some(geteuid()),
+            ..ServeLimits::default()
+        };
+        let (path, stop, _) = start_limited(limits);
+        let mut held = Client::connect(&path, geteuid()).unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        let reply: String = held.call(&Req::Echo("still-open".into())).unwrap();
+        assert_eq!(reply, format!("10:{}", geteuid()));
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    /// Owner decision 2026-12-02: a wipe replies before its audit line's
+    /// full fsync, and the server runs that fsync right after the reply. It
+    /// never carries over: the next request on the same connection (and
+    /// server thread) starts with nothing deferred.
+    #[test]
+    fn a_deferred_audit_sync_runs_after_its_reply_and_never_carries_over() {
+        let dir = std::env::temp_dir().join(format!("depot-ipcd-{}", crate::rng::u64()));
+        let path = dir.join("t.sock");
+        let journal_path = dir.join("audit.jsonl");
+        let l = bind(&path, SocketAccess::OwnerOnly).unwrap();
+        let journal = Arc::new(std::sync::Mutex::new(crate::audit::AuditJournal::open(
+            &journal_path, crate::daemon::DaemonId::ZkAuditor, crate::seq::new_boot_epoch_id()).unwrap()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (served, s2) = (journal.clone(), stop.clone());
+        let h = Arc::new(move |_p: &PeerCredentials, r: Req| -> EnclaveResult<String> {
+            let state = crate::audit::deferral_state();
+            if matches!(&r, Req::Echo(x) if x == "wipe") {
+                crate::audit::defer_sync_until_reply();
+                served.lock().unwrap().append(1, serde_json::json!({"event": "WITNESS_WIPED"}))?;
+            }
+            Ok(format!("{state:?}"))
+        });
+        std::thread::spawn(move || serve::<Req, String, _>(l, PeerPolicy::allow([geteuid()]), h, s2));
+        let mut client = Client::connect(&path, geteuid()).unwrap();
+        assert_eq!(client.call::<_, String>(&Req::Echo("wipe".into())).unwrap(), "(false, 0)");
+        assert_eq!(client.call::<_, String>(&Req::Echo("next".into())).unwrap(), "(false, 0)", "nothing carried over");
+        crate::audit::verify_journal(&journal_path, None).unwrap();
+        assert!(journal.lock().unwrap().append(2, serde_json::json!({"event": "STATUS"})).is_ok(), "the deferred sync succeeded");
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    /// B8.3, logout: a lock wipe and the console wipe arrive back to back on
+    /// one held connection. With the first one's fsync slow (here 600 ms),
+    /// the second must still be answered at once.
+    #[test]
+    fn a_slow_deferred_sync_never_delays_the_next_wipe_on_the_connection() {
+        let dir = std::env::temp_dir().join(format!("depot-ipcs-{}", crate::rng::u64()));
+        let path = dir.join("t.sock");
+        let l = bind(&path, SocketAccess::OwnerOnly).unwrap();
+        let journal = Arc::new(std::sync::Mutex::new(crate::audit::AuditJournal::open(
+            &dir.join("audit.jsonl"), crate::daemon::DaemonId::ZkAuditor, crate::seq::new_boot_epoch_id()).unwrap()));
+        *crate::audit::SLOW_DEFERRED_SYNC.lock().unwrap() =
+            (crate::audit::test_id(&journal.lock().unwrap()), Duration::from_millis(600));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (served, s2) = (journal.clone(), stop.clone());
+        let seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let h = Arc::new(move |_p: &PeerCredentials, _r: Req| -> EnclaveResult<String> {
+            crate::audit::defer_sync_until_reply();
+            let n = seq.fetch_add(1, Ordering::SeqCst);
+            served.lock().unwrap().append(n, serde_json::json!({"event": "WITNESS_WIPED"}))?;
+            Ok("wiped".into())
+        });
+        std::thread::spawn(move || serve::<Req, String, _>(l, PeerPolicy::allow([geteuid()]), h, s2));
+        let mut client = Client::connect(&path, geteuid()).unwrap();
+        let started = Instant::now();
+        client.call::<_, String>(&Req::Echo("lock".into())).unwrap();
+        client.call::<_, String>(&Req::Echo("console".into())).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(400), "the second wipe waited: {:?}", started.elapsed());
+        crate::audit::wait_for_deferred_syncs();
+        *crate::audit::SLOW_DEFERRED_SYNC.lock().unwrap() = (0, Duration::ZERO);
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn an_ordinary_idle_connection_still_closes_at_the_frame_deadline() {
+        let limits = ServeLimits { frame_deadline: Duration::from_millis(200), held_peer_uid: None, ..ServeLimits::default() };
+        let (path, stop, _) = start_limited(limits);
+        let mut idle = Client::connect(&path, geteuid()).unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(idle.call::<_, String>(&Req::Echo("late".into())).is_err());
         stop.store(true, Ordering::SeqCst);
     }
 
@@ -2836,6 +3006,34 @@ mod release_tests {
         },&|_:&u64|None));
         write_frame(&mut client,&to_cbor(&1u64).unwrap()).unwrap();assert!(read_frame(&mut client).is_err());assert!(worker.join().unwrap().is_err());assert!(dropped.load(Ordering::SeqCst));
     }
+    /// A permit refused before any reply byte leaves reports its reason as
+    /// the only frame (no descriptors), instead of a bare EOF that the client
+    /// can only render as IPC_READ.
+    #[test]
+    fn a_permit_refused_before_send_replies_with_its_reason_and_no_fd() {
+        let (mut client,server)=UnixStream::pair().unwrap();
+        let valid=Arc::new(AtomicBool::new(false));
+        let worker=std::thread::spawn(move||handle_conn::<u64,u64,_,_,_>(server,&|p:&PeerCredentials|Ok(p.clone()),&ServeLimits::default(),&ServeStats::default(),&move|_,_,_| {
+            let fd:std::os::fd::OwnedFd=std::fs::File::open("Cargo.toml").unwrap().into();attach_fds(vec![fd]);
+            attach_release_permit(permit(Arc::new(Mutex::new(())),valid.clone()));Ok(9u64)
+        },&|_:&u64|None));
+        write_frame(&mut client,&to_cbor(&1u64).unwrap()).unwrap();
+        let reply=from_cbor::<Reply<u64>>(&read_frame(&mut client).unwrap()).unwrap();
+        assert!(matches!(reply,Reply::Err(ref e) if e.is("TEST_FENCED")));
+        assert!(worker.join().unwrap().unwrap_err().is("TEST_FENCED"));
+        assert!(read_frame(&mut client).is_err(),"the connection closes after the refusal");
+    }
+    #[test]
+    fn renewal_runs_before_the_first_validate_and_can_make_a_permit_valid() {
+        let valid=Arc::new(AtomicBool::new(false));let renew=valid.clone();
+        let sent=Arc::new(AtomicBool::new(false));let seen=sent.clone();
+        permit(Arc::new(Mutex::new(())),valid).with_renewal(Arc::new(move||{renew.store(true,Ordering::SeqCst);Ok(())}))
+            .release(||{seen.store(true,Ordering::SeqCst);Ok(())}).unwrap();
+        assert!(sent.load(Ordering::SeqCst));
+        let refused=permit(Arc::new(Mutex::new(())),Arc::new(AtomicBool::new(true)))
+            .with_renewal(Arc::new(||Err(err!(EACCES,"TEST_RENEW_REFUSED")))).release(||panic!("must not send")).unwrap_err();
+        assert!(refused.is("TEST_RENEW_REFUSED"));
+    }
     #[test]
     fn phase1_success_sends_reply_and_readonly_fd_and_zero_packet_preserves_next_frame() {
         let (mut a,mut b)=UnixStream::pair().unwrap();
@@ -2905,8 +3103,14 @@ mod release_tests {
             },&|_:&u64|None));
         write_frame(&mut client,&to_cbor(&1u64).unwrap()).unwrap();entered_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         {let _fence=serial.lock().unwrap();valid.store(false,Ordering::SeqCst);}
-        resume_tx.send(()).unwrap();assert!(read_frame(&mut client).is_err());
+        resume_tx.send(()).unwrap();
+        // The queued success is discarded: the only frame is the refusal
+        // reason, no descriptor follows, and the connection then closes.
+        let reply=from_cbor::<Reply<u64>>(&read_frame(&mut client).unwrap()).unwrap();
+        assert!(matches!(reply,Reply::Err(ref e) if e.is("TEST_FENCED")));
         assert!(worker.join().unwrap().unwrap_err().is("TEST_FENCED"));
+        assert!(recv_fds(&client,1).map_or(true,|fds|fds.is_empty()),"no descriptor after a refusal");
+        assert!(read_frame(&mut client).is_err());
     }
     #[test]
     fn phase1_failed_handler_cannot_leak_fd_or_permit_to_next_reply() {

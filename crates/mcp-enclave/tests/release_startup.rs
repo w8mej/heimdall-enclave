@@ -2,7 +2,7 @@
 //! validator with explicit trusted fixture observations; no installed mutations.
 use enclave_core::daemon::DaemonId;
 use enclave_core::runtime::{sandbox, validate_startup, DaemonArgs, StartupContext};
-use depot_enclave::launchd::{self, Layout};
+use mcp_enclave::launchd::{self, Layout};
 use std::os::unix::fs::{PermissionsExt};
 use std::path::PathBuf;
 

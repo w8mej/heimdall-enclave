@@ -341,3 +341,47 @@ fn f136_model_evaluation_rejects_precomputed_confidence_and_preserves_large_clas
         .is("CALIBRATION_LABEL_RANGE"));
     assert!(check(concat!(r#"{"x":"record","y":256}"#, "\n")).is_ok());
 }
+
+/// WL-01 step 4 (companion order): CAS (UID 702) returns companions in the
+/// signed target's order, and the runner holds them to the manifest's order
+/// by position and digest. Delivered out of order, the same two authentic
+/// companions refuse; in order, they bind.
+#[test]
+fn test_reordered_companions_fail_admission() {
+    let p = package(ExecutionClass::DiscriminativeRlcd).unwrap();
+    let corpus = p.corpus.as_ref().expect("rlcd corpus");
+    let pin = blake3::hash(corpus).to_hex().to_string();
+    let lut_bytes = build_f32(&[("enclave_adapter.ece_calibration_lut", vec![15], zoo::identity_lut())], &[]);
+    let lut_b3 = blake3::hash(&lut_bytes).to_hex().to_string();
+    let notice_bytes = b"second eager companion: a signed attribution notice".to_vec();
+    let notice_b3 = blake3::hash(&notice_bytes).to_hex().to_string();
+    let primary_weights = build_f32(
+        &[
+            ("enclave_adapter.rlcd_head.weight", vec![4, 64], zoo::rlcd_reference_weights()),
+            ("enclave_adapter.rlcd_head.bias", vec![4], zoo::rlcd_reference_bias()),
+        ],
+        &[],
+    );
+    let mut pkg = p.clone();
+    pkg.weights = primary_weights;
+    let primary_b3 = blake3::hash(&pkg.weights).to_hex().to_string();
+    pkg.set_cas_root(&primary_b3);
+    pkg.manifest["artifact"]["sha256"] = json!(hex::encode(sha2::Sha256::digest(&pkg.weights)));
+    pkg.manifest["companion_safety_layers"] = json!([
+        {"role": "ece_calibration_lut", "cas_uri": format!("cas://blake3-bao-v1/{lut_b3}"), "eager_hydrate_required": true},
+        {"role": "attribution_notice", "cas_uri": format!("cas://blake3-bao-v1/{notice_b3}"), "eager_hydrate_required": true}
+    ]);
+    let bind = |companions: &[&[u8]]| {
+        EnclaveModelAdapter::bind_with_companions(
+            manifest(&pkg),
+            &pkg.weights,
+            companions,
+            Profile::L2,
+            Some(CalibrationInput { corpus, pinned_blake3: &pin }),
+            nominal(),
+        )
+    };
+    bind(&[&lut_bytes, &notice_bytes]).expect("companions in the signed order bind");
+    let err = bind(&[&notice_bytes, &lut_bytes]).expect_err("reordered companions must refuse");
+    assert_eq!(err.reason, "COMPANION_DIGEST_MISMATCH");
+}

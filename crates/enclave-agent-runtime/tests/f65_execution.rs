@@ -120,7 +120,7 @@ fn owner()->PeerCredentials {let mut p=PeerCredentials::local(enclave_core::ipc:
 fn begin(s:&IfcService,tools:&[&str],budget:i64,external:bool)->String {
     let response=s.handle(&owner(),IfcRequest::BeginTurn {turn:UserTurnV1 {directive_short:"fixture execution".into(),attachments:vec![]},
         attachments:vec![],tools:tools.iter().map(|tool|enclave_agent_runtime::turn::ToolSignature {
-            name:format!("depot://fixture/{tool}"),description:String::new(),params:vec![]}).collect(),
+            name:format!("mcp://fixture/{tool}"),description:String::new(),params:vec![]}).collect(),
         holder_pk:external.then(||SigningKey::generate(&mut rand_core::OsRng).verifying_key().to_bytes()),budget_mb:budget}).unwrap();
     let IfcResponse::TurnPlan {turn_id,root_token,..}=response else {panic!("{response:?}")};
     assert_eq!(root_token.is_some(),external);turn_id
@@ -133,7 +133,7 @@ fn request(id:&str,source:&str,initial_handles:Vec<(String,String)>,step_up:bool
 }
 fn ingress(s:&IfcService,id:&str,payload:&str,hint:Conf)->IfcEnvelopeV1 {
     let r=s.handle(&owner(),IfcRequest::IngestTurnToolOutput {turn_id:id.into(),server:"fixture".into(),tool_name:"read".into(),
-        tools_list:tools_list().to_string(),payload:payload.as_bytes().to_vec().into(),conf_hint:Some(hint),source_uri:"depot://fixture/read".into()}).unwrap();
+        tools_list:tools_list().to_string(),payload:payload.as_bytes().to_vec().into(),conf_hint:Some(hint),source_uri:"mcp://fixture/read".into()}).unwrap();
     let IfcResponse::Handle(env)=r else {panic!("{r:?}")};env
 }
 const READ:&str=r#"tool_call("fixture", "read", {"limit": 1, "where_value": "hello"})"#;
@@ -232,7 +232,7 @@ fn rd07_actual_signed_tuf_refresh_between_dispatches_denies_both_reached_branche
     for taken_then in [true,false] {
         let repo=enclave_crypto::tuf::RepoBuilder::new(3,2);
         let baseline=CedarBundle::baseline().to_json_bytes().unwrap();
-        let strict=CedarBundle::new(DEFAULT_SCHEMA,format!("{BASELINE_POLICIES}\nforbid (principal, action, resource == depot::Tool::\"depot://fixture/read\");")).to_json_bytes().unwrap();
+        let strict=CedarBundle::new(DEFAULT_SCHEMA,format!("{BASELINE_POLICIES}\nforbid (principal, action, resource == depot::Tool::\"mcp://fixture/read\");")).to_json_bytes().unwrap();
         let first_metadata=signed_policy_metadata(&repo,1,&baseline);
         let next_metadata=signed_policy_metadata(&repo,2,&strict);
         let mut cas=SignedCasFixture::new(repo.root("2030-01-01T00:00:00Z").unwrap());
@@ -328,7 +328,7 @@ second"#;
     assert_eq!(output_refs[0].provenance_parents.as_ref().unwrap(),&vec![input.handle]);
     assert_eq!(output_refs[1].provenance_parents.as_ref().unwrap(),&vec![output_refs[0].handle.clone()]);
     for key in &input.entity_keys {assert!(output_refs[0].entity_keys.contains(key));assert!(output_refs[1].entity_keys.contains(key));}
-    assert_eq!(output_refs[0].origin.tool_name.as_deref(),Some("depot://fixture/read"));
+    assert_eq!(output_refs[0].origin.tool_name.as_deref(),Some("mcp://fixture/read"));
 }
 
 #[test]
@@ -613,7 +613,7 @@ fn rd07_policy_swap_after_preflight_is_enforced_before_next_dispatch() {
     let socket=socket_dir.join(suffix).join(format!("{suffix}.sock"));
     enclave_core::fsutil::private_dir(socket.parent().unwrap()).unwrap();
     let listener=enclave_core::ipc::bind(&socket,SocketAccess::OwnerOnly).unwrap();
-    let policy=CedarBundle::new(DEFAULT_SCHEMA,format!("{BASELINE_POLICIES}\nforbid (principal, action, resource == depot::Tool::\"depot://fixture/read\");")).to_json_bytes().unwrap();
+    let policy=CedarBundle::new(DEFAULT_SCHEMA,format!("{BASELINE_POLICIES}\nforbid (principal, action, resource == depot::Tool::\"mcp://fixture/read\");")).to_json_bytes().unwrap();
     let stop=Arc::new(AtomicBool::new(false));let end=stop.clone();let signed=policy.clone();
     let server=std::thread::spawn(move||enclave_core::ipc::serve::<Req,Resp,_>(listener,
         PeerPolicy::allow([enclave_core::ipc::geteuid()]),Arc::new(move|_:&PeerCredentials,request:Req|{
@@ -643,7 +643,7 @@ fn rd07_preflight_uses_verified_chain_principal_and_checks_a1_policy() {
     let (s,_)=service_policy(0,port.clone(),Profile::L2,CedarEngine::from_bundle(&policy).unwrap(),None);
     let id=begin(&s,&["read"],12_000,false);
     execute(&s,&id,READ,vec![],false).unwrap();
-    let policy=CedarBundle::new(DEFAULT_SCHEMA,format!("{BASELINE_POLICIES}\nforbid (principal,action,resource == depot::Tool::\"depot://fixture/narrow\");"));
+    let policy=CedarBundle::new(DEFAULT_SCHEMA,format!("{BASELINE_POLICIES}\nforbid (principal,action,resource == depot::Tool::\"mcp://fixture/narrow\");"));
     let port=Arc::new(PortState::default());
     let (s,_)=service_policy(0,port.clone(),Profile::L2,CedarEngine::from_bundle(&policy).unwrap(),None);
     let id=begin(&s,&["read","narrow"],12_000,false);

@@ -199,7 +199,7 @@ struct PreparedSupervisor {
 impl PreparedSupervisor {
     fn new(checked: &CheckedDeploymentTarget) -> EnclaveResult<Self> {
         Ok(Self { paths: HeldPaths::new_native_acl_protected()?, descriptor: None, inventory: None, pins: None,
-            files: BTreeMap::new(), executable: normalized_path(&checked.target().layout.binary_dir.join("depot-enclave"))?,
+            files: BTreeMap::new(), executable: normalized_path(&checked.target().layout.binary_dir.join("mcp-enclave"))?,
             requirement: None, layout: None })
     }
     fn populate(&mut self, checked: &CheckedDeploymentTarget, command: &SupervisorCommand) -> EnclaveResult<()> {

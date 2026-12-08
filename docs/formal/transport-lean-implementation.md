@@ -9,14 +9,14 @@ Do not infer source, cryptographic, OS or hardware verification.
 
 ## Implemented models
 
-| Slice  | Source and tests under `proofs/lean4/`                                | Checked mathematical scope                                                                                                                                                                                                                                | Remaining refinement                                                                                                                                                                                                                                            |
-|--------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| LAT-01 | `Enclave/TransportAdmission.lean`, `Test/TransportAdmissionTest.lean` | Checked counters, both pre-State and locked Wipe advances, pending guards, sticky failure/overlap, fresh-boot premise, positive recovery; current journal/queued-FD/non-atomic-observation counterexamples                                                | Actual atomic/source simulation, journal optionality, precise admission/delivery boundary, metadata/custody and physical erasure                                                                                                                                |
-| LAT-02 | `Enclave/SnapshotBrokerProtocol.lean`, corresponding Test file        | Intent distinct from platform ownership, arbitrary-history owned/foreign invariants, original-authority revoke, current reopen, poison/crash/lost reply, bounded refusal and durable quiescence                                                           | Single-target observed-primitive abstraction; actual bytes/FD/parser/pins/storage/APFS/source relation and immutable-holder route                                                                                                                               |
-| LAT-03 | `Enclave/NamespaceKeyringProtocol.lean`, corresponding Test file      | History/floor invariants, retired wrapping denial, checkpoint-relative restart and partial-restoration counterexample, migration marker, consumed counter and poison/disabled/boot lease denial                                                           | Separate slices are not a composed Rust protocol; authenticated codecs, atomic-write assumptions, genuine rewrap/hardware and engineer membership                                                                                                               |
-| LAT-04 | `Enclave/SwarmAuthorization.lean`, corresponding Test file            | Computed supported positive-check pre-seal attenuation over histories; sealed admission, unsupported ambient/rule refusal, exact channel/PoP tuple, replay and serial current revocation/renewal                                                          | General Biscuit v3 Datalog/parser, signed bytes/chain identity, cryptographic/exporter/source correspondence, bounded bitmap/TTL and native delivery                                                                                                            |
-| LAT-05 | `Enclave/TransportClosure.lean`, corresponding Test file              | Exact main and coherent selected-root metadata, direct eager set, verified complete certificates, logical visibility, root ownership/rollback, retained-stage quotas, no L3 fallback and empty encrypted refusal                                          | Authenticated catalog/hash/chunk/cleanup primitives; staged bytes are not total detached/canonical allocation or RSS; physical effects, crypto and source simulation                                                                                            |
-| LAT-06 | `Enclave/TransportStartup.lean`, corresponding Test file              | Signed canonical selection/no corrupt-present fallback, current byte/length primitives, release/monitor/floor checks; arbitrary histories preserve the original checked startup permit, and each fetch checks its supplied listener snapshot; close/retry | No revalidation of changing configuration/floors or continuing monitor health on each fetch; identity/configuration/observation primitives, real JSON/bytes/OS behavior, future listeners, GUI/worker lifetime, installed/native/hardware and source refinement |
+| Slice | Source and tests under `proofs/lean4/` | Checked mathematical scope | Remaining refinement |
+|---|---|---|---|
+| LAT-01 | `Enclave/TransportAdmission.lean`, `Test/TransportAdmissionTest.lean` | Checked counters, both pre-State and locked Wipe advances, pending guards, sticky failure/overlap, fresh-boot premise, positive recovery; current journal/queued-FD/non-atomic-observation counterexamples | Actual atomic/source simulation, journal optionality, precise admission/delivery boundary, metadata/custody and physical erasure |
+| LAT-02 | `Enclave/SnapshotBrokerProtocol.lean`, corresponding Test file | Intent distinct from platform ownership, arbitrary-history owned/foreign invariants, original-authority revoke, current reopen, poison/crash/lost reply, bounded refusal and durable quiescence | Single-target observed-primitive abstraction; actual bytes/FD/parser/pins/storage/APFS/source relation and immutable-holder route |
+| LAT-03 | `Enclave/NamespaceKeyringProtocol.lean`, corresponding Test file | History/floor invariants, retired wrapping denial, checkpoint-relative restart and partial-restoration counterexample, migration marker, consumed counter and poison/disabled/boot lease denial | Separate slices are not a composed Rust protocol; authenticated codecs, atomic-write assumptions, genuine rewrap/hardware and engineer membership |
+| LAT-04 | `Enclave/SwarmAuthorization.lean`, corresponding Test file | Computed supported positive-check pre-seal attenuation over histories; sealed admission, unsupported ambient/rule refusal, exact channel/PoP tuple, replay and serial current revocation/renewal | General Biscuit v3 Datalog/parser, signed bytes/chain identity, cryptographic/exporter/source correspondence, bounded bitmap/TTL and native delivery |
+| LAT-05 | `Enclave/TransportClosure.lean`, corresponding Test file | Exact main and coherent selected-root metadata, direct eager set, verified complete certificates, logical visibility, root ownership/rollback, retained-stage quotas, no L3 fallback and empty encrypted refusal | Authenticated catalog/hash/chunk/cleanup primitives; staged bytes are not total detached/canonical allocation or RSS; physical effects, crypto and source simulation |
+| LAT-06 | `Enclave/TransportStartup.lean`, corresponding Test file | Signed canonical selection/no corrupt-present fallback, current byte/length primitives, release/monitor/floor checks; arbitrary histories preserve the original checked startup permit, and each fetch checks its supplied listener snapshot; close/retry | No revalidation of changing configuration/floors or continuing monitor health on each fetch; identity/configuration/observation primitives, real JSON/bytes/OS behavior, future listeners, GUI/worker lifetime, installed/native/hardware and source refinement |
 
 All models retain admitted positive executions. L1 is not given a namespace
 unwrap witness that real custody rejects. L2/L3 channel/privacy and platform
@@ -35,23 +35,23 @@ query correspondence preserves the positive-length premise and the actual
 zero/zero difference. Monitor result preservation does not imply continuing
 health; bounded append requires an initially valid buffer. Cryptography, full
 Rust frontend/caller refinement, allocation, I/O and native acceptance remain
-open. Two audits and raw checks
+open. [Two audits and raw checks](../remediation/lean4-source-guards-20261113/README.md)
 record the precise closure evidence.
 
 ## Audit findings and corrections
 
-The documentation two-pass review preceded code.
+The [documentation two-pass review](lean4-l1-l2-l3-doc-audit.md) preceded code.
 The implementation pass uses the real pinned compiler, root/test imports,
 transitive axiom audit, reviewed theorem types, meaningful positive and hostile
 traces. Independent semantic review is by a different agent from each implementer:
 
-| Finding                                                                  | Implementer / independent reviewer | Correction                                                                                                                     |
-|--------------------------------------------------------------------------|------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|
-| LAT-01 omitted second locked checked generation advance                  | listener / transport               | `69dd5ecc`: explicit locked advance/exhaustion; positives use actual two/four increments; retained first-fence counterexamples |
-| LAT-03 max-generation Wipe could leave modeled leases valid              | transport / release                | `22a32f63`: disabled latch precedes checked advancement, sticky denial and boundary witnesses                                  |
-| LAT-05 roots-only selection could substitute signed alias for exact main | listener / transport               | `18fc116f`: exact main membership/coherent same-root metadata, exact-main certificate theorem and alias refusal                |
-| LAT-06 normal release positive had inconsistent UID/socket observations  | release / listener                 | `82505144`: coherent production positive and explicitly isolated development positive; separate negative factors               |
-| Gate inventory-shrink test initially called only a helper                | coordinator / release              | Both new mutations now run the actual copied gate; inventory deletion also verifies stale PASS-report removal                  |
+| Finding | Implementer / independent reviewer | Correction |
+|---|---|---|
+| LAT-01 omitted second locked checked generation advance | listener / transport | `69dd5ecc`: explicit locked advance/exhaustion; positives use actual two/four increments; retained first-fence counterexamples |
+| LAT-03 max-generation Wipe could leave modeled leases valid | transport / release | `22a32f63`: disabled latch precedes checked advancement, sticky denial and boundary witnesses |
+| LAT-05 roots-only selection could substitute signed alias for exact main | listener / transport | `18fc116f`: exact main membership/coherent same-root metadata, exact-main certificate theorem and alias refusal |
+| LAT-06 normal release positive had inconsistent UID/socket observations | release / listener | `82505144`: coherent production positive and explicitly isolated development positive; separate negative factors |
+| Gate inventory-shrink test initially called only a helper | coordinator / release | Both new mutations now run the actual copied gate; inventory deletion also verifies stale PASS-report removal |
 
 Coordinator also renamed the bounds-only LAT-01 theorem to
 `arbitrary_history_preserves_counter_bounds` (`64899df1`); its exact conclusion
@@ -110,16 +110,16 @@ the compiler; product manifests and checks remain unchanged. An independent
 review found no bypass. Separate definition/inventory mutations still run the
 actual gate. Raw logs, the failed attempt, exact source hashes and compiler
 provenance are under
-`evidence/`.
+[`evidence/`](../remediation/l2l3-20261112/evidence/).
 
 Independent final reviews are retained in the dated
-adversarial audit index.
+[adversarial audit index](../remediation/l2l3-20261112/independent-audit.md).
 The source-preservation verifier compares every provenance source against the
 final Git tree, each model/test against its reviewed revision, and native build
 inputs against the tested checkpoint. Subsequent documentation changes do not
 require extrapolating a test pass to different proof or production code.
 
-An executable LAT-05 before/after regression
+An executable LAT-05 [before/after regression](../remediation/l2l3-lat05-before-after-20261112/README.md)
 also checks exact Git sources independently: starting `8a0756ab` accepts a
 same-root alias instead of the exact main metadata; `18fc116f` refuses it while
 both admit the valid exact-main control. The identical rejection theorem fails

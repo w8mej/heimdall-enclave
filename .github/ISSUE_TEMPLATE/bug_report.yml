@@ -18,7 +18,7 @@ body:
         - "UID 703: enclave-custody-vaultd (SEP & Hardware Custody)"
         - "UID 704: enclave-agent-runtime (Cedar/Biscuit IFC Engine)"
         - "UID 705: enclave-zk-auditor (Silicon EMTE & Plonky3 ZK)"
-        - "Supervisor & CLI: depot-enclave / launchd"
+        - "Supervisor & CLI: mcp-enclave / launchd"
         - "Core Libraries: enclave-core / enclave-crypto"
         - "Verification Suites & Scripts"
     validations:

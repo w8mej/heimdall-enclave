@@ -19,8 +19,8 @@
 	<key>ProcessType</key>
 	<string>Interactive</string>
 	<key>StandardOutPath</key>
-	<string>/var/log/enclave/intent.log</string>
+	<string>/var/log/enclave/intent/intent.log</string>
 	<key>StandardErrorPath</key>
-	<string>/var/log/enclave/intent.log</string>
+	<string>/var/log/enclave/intent/intent.log</string>
 </dict>
 </plist>

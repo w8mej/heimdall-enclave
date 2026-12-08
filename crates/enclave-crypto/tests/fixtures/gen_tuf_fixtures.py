@@ -18,24 +18,25 @@ Also supports:
 import argparse
 import hashlib
 import json
+import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 try:
     import blake3
-    from securesystemslib.signer import CryptoSigner
     from tuf.api.metadata import (
-        DelegatedRole,
-        Delegations,
         Metadata,
-        MetaFile,
         Root,
-        Snapshot,
-        TargetFile,
         Targets,
+        Snapshot,
         Timestamp,
+        TargetFile,
+        MetaFile,
+        Delegations,
+        DelegatedRole,
     )
+    from securesystemslib.signer import CryptoSigner
 except ImportError as e:
     print(f"Missing required dependency: {e}", file=sys.stderr)
     print("Run with the python virtualenv at .enclave-local/venv", file=sys.stderr)
@@ -388,6 +389,7 @@ def gen_keyid_mismatch(out_dir: Path):
     d = md.to_dict()
 
     # Tamper with the keyid in the signature
+    real_keyid = d["signatures"][0]["keyid"]
     d["signatures"][0]["keyid"] = "deadbeef" * 8
     write_json(k_dir / "root.json", d)
 

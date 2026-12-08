@@ -2,7 +2,7 @@
 //! The mock CAS is test authority, not a production publisher or signed daemon.
 use enclave_core::{ipc::{self, PeerCredentials}, profile::Profile};
 use enclave_swarm_syncd::service::{CasRequest, CasResponse};
-use depot_enclave::{artifact_stream::{self, MAX_CHUNK_BYTES, MAX_MODEL_BYTES}, ctl::Env,
+use mcp_enclave::{artifact_stream::{self, MAX_CHUNK_BYTES, MAX_MODEL_BYTES}, ctl::Env,
     deploy::{hydrate::{HydrationJob, run_worker_job_with_env}, EXIT_SUCCESS}};
 use sha2::{Digest, Sha256};
 use std::{fs::{self, File, OpenOptions}, io::{self, Read, Seek, SeekFrom},

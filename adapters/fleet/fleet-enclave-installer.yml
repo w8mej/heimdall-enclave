@@ -13,13 +13,13 @@ spec:
         # Fleet must verify the configured package digest/signature before this script.
         /usr/sbin/pkgutil --check-signature depot-Enclave-3.0.0.pkg
         /usr/sbin/installer -pkg depot-Enclave-3.0.0.pkg -target /
-        /opt/enterprise/enclave/bin/depot-enclave deploy preflight --profile L2
-        /opt/enterprise/enclave/bin/depot-enclave deploy install --profile L2
-        /opt/enterprise/enclave/bin/depot-enclave deploy verify --profile L2
+        /opt/enterprise/enclave/bin/mcp-enclave deploy preflight --profile L2
+        /opt/enterprise/enclave/bin/mcp-enclave deploy install --profile L2
+        /opt/enterprise/enclave/bin/mcp-enclave deploy verify --profile L2
       post_install_query: |
         SELECT 1 FROM launchd WHERE label = 'com.enterprise.enclave.supervisor'
         AND run_at_load = '1';
       uninstall_script: |
         #!/bin/sh
         set -eu
-        /opt/enterprise/enclave/bin/depot-enclave deploy purge --profile L2 --yes
+        /opt/enterprise/enclave/bin/mcp-enclave deploy purge --profile L2 --yes

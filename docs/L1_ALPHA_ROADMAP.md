@@ -10,19 +10,19 @@ closes a feature gate, and it does not edit any hash-pinned specification.
 produce model-derived output through the authenticated runner chain under
 profile `L1`, with receipts that name the backend that actually ran.
 
-| # | Model type              | Execution class                    | Phase-one target                                                                        |
-|---|-------------------------|------------------------------------|-----------------------------------------------------------------------------------------|
-| 1 | Autoregressive          | `AR_CAUSAL`                        | SmolLM2-135M-Instruct (already selected and pinned in `scripts/fetch-trained-model.py`) |
-| 2 | Discrete diffusion      | `DISCRETE_DIFFUSION` (class 2)     | LLaDA-8B                                                                                |
-| 3 | Recurrent / state-space | `RECURRENT_SSM_TTT` (class 3)      | RWKV-7                                                                                  |
-| 4 | Speculative             | `SPECULATIVE_RECURRENT` (class 5)  | EAGLE-3 draft head on Qwen3-0.6B                                                        |
-| 5 | World model             | `JEPA_EBM_WORLD_PLANNER` (class 6) | V-JEPA 2, encoder and predictor only                                                    |
+| # | Model type | Execution class | Phase-one target |
+| --- | --- | --- | --- |
+| 1 | Autoregressive | `AR_CAUSAL` | SmolLM2-135M-Instruct (already selected and pinned in `scripts/fetch-trained-model.py`) |
+| 2 | Discrete diffusion | `DISCRETE_DIFFUSION` (class 2) | LLaDA-8B |
+| 3 | Recurrent / state-space | `RECURRENT_SSM_TTT` (class 3) | RWKV-7 |
+| 4 | Speculative | `SPECULATIVE_RECURRENT` (class 5) | EAGLE-3 draft head on Qwen3-0.6B |
+| 5 | World model | `JEPA_EBM_WORLD_PLANNER` (class 6) | V-JEPA 2, encoder and predictor only |
 
 **In the alpha**
 
 - Real inference for all five through signed manifest, authenticated weight
   resolution, bind, class gate, output guards and receipt.
-- The development fleet (`depot-enclave --dev`: the five real daemons under one
+- The development fleet (`mcp-enclave --dev`: the five real daemons under one
   user, in a private state directory) on the development Mac (M1 Pro, 32 GB).
   `scripts/bootstrap-laptop.sh` is the legacy Python simulation and is not
   used.
@@ -48,10 +48,10 @@ project owner on 2026-11-16:
 
 1. Alpha means "runs for real in the local deployment", not the stricter
    installed acceptance that
-   WL-01 step 4
+   [WL-01](featuresdefects/workloads/WL-01-real-model-execution.md) step 4
    describes. That stricter gate stays open and becomes the beta bar.
 2. The alpha covers five of the seven engines.
-   WL-16 keeps all
+   [WL-16](featuresdefects/workloads/WL-16-scope-dispositions.md) keeps all
    six post-autoregressive classes in release scope; classes 1 and 4 are
    deferred, not cut.
 
@@ -92,7 +92,7 @@ surveyed in depth; milestone M0 closes that gap by running the stack.
 - **`L1` custody:** the production Touch ID sheet and Secure Enclave signing
   passed standalone on 2026-11-16. The integrated ceremony through the helper
   and custody service
-  (AP-02)
+  ([AP-02](featuresdefects/authorization-protocol/AP-02-d2-reciprocal-helper-touchid.md))
   has not run.
 
 ## 3. Strategy
@@ -128,17 +128,17 @@ Estimates assume one engineer working with an agent. They are low-confidence
 until M2 lands; APR-006 itself estimates 6–12 engineer-weeks for the first
 real backend and model.
 
-| Milestone                  | Outcome                                                                                                            | Estimate  |
-|----------------------------|--------------------------------------------------------------------------------------------------------------------|-----------|
-| M0 Foundations             | Decisions recorded, stack running locally with reference models, MLX pinned                                        | 1 week    |
-| M1 Runtime seam            | Native MLX worker spike, token interface, tokenizer companion, weight handoff, worker protocol v2, honest receipts | 3–4 weeks |
-| M2 Autoregressive          | SmolLM2 end to end under `L1`                                                                                      | 1–2 weeks |
-| M3 Recurrent               | RWKV-7 end to end                                                                                                  | 2 weeks   |
-| M4 Diffusion               | LLaDA-8B end to end                                                                                                | 2–3 weeks |
-| M5 Speculative             | EAGLE-3 with its base model end to end                                                                             | 2–3 weeks |
-| M6 World model             | V-JEPA 2 encoder and predictor end to end                                                                          | 3 weeks   |
-| C Custody track (parallel) | Integrated `L1` Touch ID ceremony in the local deployment                                                          | 3–4 weeks |
-| M7 Alpha qualification     | All five in one run, refusal matrix, receipts, tag                                                                 | 1–2 weeks |
+| Milestone | Outcome | Estimate |
+| --- | --- | --- |
+| M0 Foundations | Decisions recorded, stack running locally with reference models, MLX pinned | 1 week |
+| M1 Runtime seam | Native MLX worker spike, token interface, tokenizer companion, weight handoff, worker protocol v2, honest receipts | 3–4 weeks |
+| M2 Autoregressive | SmolLM2 end to end under `L1` | 1–2 weeks |
+| M3 Recurrent | RWKV-7 end to end | 2 weeks |
+| M4 Diffusion | LLaDA-8B end to end | 2–3 weeks |
+| M5 Speculative | EAGLE-3 with its base model end to end | 2–3 weeks |
+| M6 World model | V-JEPA 2 encoder and predictor end to end | 3 weeks |
+| C Custody track (parallel) | Integrated `L1` Touch ID ceremony in the local deployment | 3–4 weeks |
+| M7 Alpha qualification | All five in one run, refusal matrix, receipts, tag | 1–2 weeks |
 
 Serial total is roughly 15–21 weeks. M3 to M6 are independent after M2 and
 can overlap; track C is independent of all model work.
@@ -228,29 +228,29 @@ A model counts toward the alpha only when all of these hold:
 
 ## 6. Risks
 
-| Risk                                           | Effect                        | Response                                                                 |
-|------------------------------------------------|-------------------------------|--------------------------------------------------------------------------|
-| Token seam is larger than estimated            | M1 slips, everything waits    | Do M1 and M2 together; SmolLM2 defines "enough"                          |
-| 8B models do not fit or are too slow on CPU    | M4 and M5 stall               | Quantize; allow a smaller published variant; GPU is a beta item          |
-| No suitable published EAGLE-3 pair             | M5 blocked                    | Decide the pair in M0; fall back to a smaller base with a documented gap |
-| Checkpoint licences restrict use               | A model drops out             | Check in M0 before any engineering                                       |
-| Python worker is not acceptable long-term      | Rework after alpha            | Alpha gate makes it explicit; native MLX binding is a beta item          |
-| Local deployment hides installed-only faults   | False confidence              | Receipts and the release note state the deployment mode                  |
-| Closed graph diverges from the published model | Wrong output that looks right | Golden-output check is mandatory per model                               |
+| Risk | Effect | Response |
+| --- | --- | --- |
+| Token seam is larger than estimated | M1 slips, everything waits | Do M1 and M2 together; SmolLM2 defines "enough" |
+| 8B models do not fit or are too slow on CPU | M4 and M5 stall | Quantize; allow a smaller published variant; GPU is a beta item |
+| No suitable published EAGLE-3 pair | M5 blocked | Decide the pair in M0; fall back to a smaller base with a documented gap |
+| Checkpoint licences restrict use | A model drops out | Check in M0 before any engineering |
+| Python worker is not acceptable long-term | Rework after alpha | Alpha gate makes it explicit; native MLX binding is a beta item |
+| Local deployment hides installed-only faults | False confidence | Receipts and the release note state the deployment mode |
+| Closed graph diverges from the published model | Wrong output that looks right | Golden-output check is mandatory per model |
 
 ## 7. Decisions taken on 2026-11-16
 
 Agreed by the project owner. Licences and file formats are still to be
 confirmed in M0 before anything is pinned.
 
-| Topic             | Alpha                                                                                                                                      | Beta                                                                               | Production                                                                 |
-|-------------------|--------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| EAGLE-3 pair      | Qwen3-0.6B with a published EAGLE-3 draft head (see checkpoint table). Fallback: Qwen3-8B with Red Hat's head                              | Same                                                                               | Same or larger, from an organisation publisher                             |
-| RWKV-7            | 0.1B (12 layers, width 768)                                                                                                                | 1.5B                                                                               | 2.9B or as quality requires                                                |
-| V-JEPA 2          | ViT-L/16, 300M, 256 resolution, encoder and predictor                                                                                      | ViT-g/16 with the action-conditioned predictor                                     | Same, with an energy table calibrated on real data                         |
-| Weight provenance | Pinned by hash; one-time manual conversion to safetensors where the publisher ships pickle                                                 | Reproducible conversion in an isolated converter, signed into the model repository | Reviewed converter and signed provenance chain; no third-party conversions |
-| MLX backend       | Native MLX in a separate worker process, after a one-week spike at the start of M1. Fallback: the Python worker, with native moved to beta | Native worker                                                                      | Native worker                                                              |
-| Touch ID in M7    | One `A2` session lease at the start, plus one `A3` single-record reveal on SmolLM2 output through the intent sheet                         | Adds the `A4` world-model override                                                 | Full action matrix                                                         |
+| Topic | Alpha | Beta | Production |
+| --- | --- | --- | --- |
+| EAGLE-3 pair | Qwen3-0.6B with a published EAGLE-3 draft head (see checkpoint table). Fallback: Qwen3-8B with Red Hat's head | Same | Same or larger, from an organisation publisher |
+| RWKV-7 | 0.1B (12 layers, width 768) | 1.5B | 2.9B or as quality requires |
+| V-JEPA 2 | ViT-L/16, 300M, 256 resolution, encoder and predictor | ViT-g/16 with the action-conditioned predictor | Same, with an energy table calibrated on real data |
+| Weight provenance | Pinned by hash; one-time manual conversion to safetensors where the publisher ships pickle | Reproducible conversion in an isolated converter, signed into the model repository | Reviewed converter and signed provenance chain; no third-party conversions |
+| MLX backend | Native MLX in a separate worker process, after a one-week spike at the start of M1. Fallback: the Python worker, with native moved to beta | Native worker | Native worker |
+| Touch ID in M7 | One `A2` session lease at the start, plus one `A3` single-record reveal on SmolLM2 output through the intent sheet | Adds the `A4` world-model override | Full action matrix |
 
 Notes:
 
@@ -268,15 +268,15 @@ Notes:
 Revisions are the Hugging Face repository commit at the time of checking.
 File SHA-256 values are pinned when each checkpoint is first fetched.
 
-| Model              | Repository @ revision                                                                      | Licence    | Weight format                                        | Notes                                                                                                                                   |
-|--------------------|--------------------------------------------------------------------------------------------|------------|------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
-| SmolLM2-135M       | `HuggingFaceTB/SmolLM2-135M-Instruct` @ `12fd25f7`                                         | Apache-2.0 | safetensors                                          | Already pinned by file hash in `scripts/fetch-trained-model.py`                                                                         |
-| LLaDA-8B           | `GSAI-ML/LLaDA-8B-Instruct` @ `08b83a6f`                                                   | MIT        | safetensors, 6 shards (bf16, about 16 GB)            | Quantize for the 32 GB Mac; the repository's `modeling_llada.py` is not used                                                            |
-| RWKV-7 0.1B        | `BlinkDL/rwkv-7-world` @ `2c0ebae3`, file `RWKV-x070-World-0.1B-v2.8-20241210-ctx4096.pth` | Apache-2.0 | `.pth` only (pickle)                                 | Convert offline with a restricted reader that loads tensors without running pickled code                                                |
-| EAGLE-3 base       | `Qwen/Qwen3-0.6B` @ `c1899de2`                                                             | Apache-2.0 | safetensors                                          |                                                                                                                                         |
-| EAGLE-3 draft head | `GavinLucky/SGLang-EAGLE3-Qwen3-0.6B-SpecForge` @ `5fe9c43a`                               | MIT        | safetensors                                          | One decoder layer, 32,000-token draft vocabulary; trained with SpecForge for `Qwen/Qwen3-0.6B`. Individual publisher: weaker provenance |
-| EAGLE-3 fallback   | `RedHatAI/Qwen3-8B-speculator.eagle3` @ `08610ffa` with `Qwen/Qwen3-8B` @ `b968826d`       | Apache-2.0 | safetensors                                          | Organisation publisher; 8B base needs 4-bit                                                                                             |
-| V-JEPA 2 ViT-L     | `facebook/vjepa2-vitl-fpc64-256` @ `b3c1679b`                                              | MIT        | safetensors (a `.pth` original also present, unused) |                                                                                                                                         |
+| Model | Repository @ revision | Licence | Weight format | Notes |
+| --- | --- | --- | --- | --- |
+| SmolLM2-135M | `HuggingFaceTB/SmolLM2-135M-Instruct` @ `12fd25f7` | Apache-2.0 | safetensors | Already pinned by file hash in `scripts/fetch-trained-model.py` |
+| LLaDA-8B | `GSAI-ML/LLaDA-8B-Instruct` @ `08b83a6f` | MIT | safetensors, 6 shards (bf16, about 16 GB) | Quantize for the 32 GB Mac; the repository's `modeling_llada.py` is not used |
+| RWKV-7 0.1B | `BlinkDL/rwkv-7-world` @ `2c0ebae3`, file `RWKV-x070-World-0.1B-v2.8-20241210-ctx4096.pth` | Apache-2.0 | `.pth` only (pickle) | Convert offline with a restricted reader that loads tensors without running pickled code |
+| EAGLE-3 base | `Qwen/Qwen3-0.6B` @ `c1899de2` | Apache-2.0 | safetensors | |
+| EAGLE-3 draft head | `GavinLucky/SGLang-EAGLE3-Qwen3-0.6B-SpecForge` @ `5fe9c43a` | MIT | safetensors | One decoder layer, 32,000-token draft vocabulary; trained with SpecForge for `Qwen/Qwen3-0.6B`. Individual publisher: weaker provenance |
+| EAGLE-3 fallback | `RedHatAI/Qwen3-8B-speculator.eagle3` @ `08610ffa` with `Qwen/Qwen3-8B` @ `b968826d` | Apache-2.0 | safetensors | Organisation publisher; 8B base needs 4-bit |
+| V-JEPA 2 ViT-L | `facebook/vjepa2-vitl-fpc64-256` @ `b3c1679b` | MIT | safetensors (a `.pth` original also present, unused) | |
 
 Rejected: `Tengyunw/qwen3_8b_eagle3` and `AngelSlim/Qwen3-1.7B_eagle3`
 (no declared licence, pickle weights) and
@@ -298,19 +298,19 @@ Done so far, all with reference models. Evidence is under the ignored
 
 **What broke**
 
-| #  | Finding                                                                                                                                                                                    | Effect                                                                                      | Status                                                                                                                                                                                                                                                                                                                                                                |
-|----|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1  | `daemon start` needs `assets/calibration.corpus` in the working directory, and the repository has none                                                                                     | Development fleet will not start from a clean checkout                                      | Handled by `scripts/l1-alpha-smoke.sh`, which builds the inputs privately                                                                                                                                                                                                                                                                                             |
-| 2  | `model admit` hardcodes the target classification `internal_l2` (`ctl.rs`, `model_admit`)                                                                                                  | No model can be admitted at `L1`: "artifact required floor L2 exceeds host profile L1"      | Fixed 2026-11-17: development classification now follows the manifest's minimum profile                                                                                                                                                                                                                                                                               |
-| 3  | At `L2`, local admission of a classified model is refused (`AUTHENTICATED_DOWNLOAD_REQUIRED`)                                                                                              | The same command cannot be used for an `L2` comparison                                      | By design as far as read; not an `L1` blocker                                                                                                                                                                                                                                                                                                                         |
-| 4  | Bind fetches the calibration corpus through `FetchTarget`, which refuses any target carrying `min_profile`, and the corpus is published with `min_profile`                                 | Bind fails with `MODEL_DESCRIPTOR_REQUIRED` unless the corpus is passed on the command line | Fixed 2026-11-17: the corpus target no longer carries profile keys; its digest stays pinned by the signed host config                                                                                                                                                                                                                                                 |
-| 5  | No command drives generation. `turn submit` only compiles a plan                                                                                                                           | Nothing end to end produces model output outside the test suite                             | Fixed 2026-11-17: `depot-enclave --dev model run`                                                                                                                                                                                                                                                                                                                       |
-| 6  | Runner tests: one release-fence unit test fails intermittently, and two `world_bounded_transport` tests fail every time on macOS when the peer closes before the test sets socket timeouts | Suite is not green                                                                          | Fixed 2026-11-17: all three were test-harness races or macOS socket behaviour; runner suite green                                                                                                                                                                                                                                                                     |
-| 7  | The development fleet runs custody with simulated hardware                                                                                                                                 | A Touch ID ceremony in this mode is simulated, not the real sheet                           | Track C must add a real-hardware path for the `A3` reveal                                                                                                                                                                                                                                                                                                             |
-| 8  | The policy bundle had the same profile keys as finding 4, so the agent runtime silently fell back to its deny-all bootstrap policy at every profile                                        | Every governed declassification was denied (`CEDAR_DENY_DECLASSIFY`)                        | Fixed 2026-11-17; the denial error now names the denying policy ids                                                                                                                                                                                                                                                                                                   |
-| 9  | The five-daemon fleet test could never pass on macOS: it put state under `/tmp`, a symlink the daemons rightly refuse                                                                      | The main end-to-end test had been red unnoticed                                             | Fixed 2026-11-17, and the test now runs at `L1`, asserting the `L1` refusals (YubiKey enrollment, compliance rollup)                                                                                                                                                                                                                                                  |
-| 10 | `model run` called the runner (UID 701) directly and printed model plaintext; the agent runtime (UID 704) could drive only the SSM class                                                   | Generation skipped the turn lifecycle and the custody boundary                              | Fixed 2026-11-17: 701 accepts `GenerateStructured`, `Think` and `Plan` only from 704 (or the same-UID dev fleet); 704's turn-scoped `ModelGenerateTurn` reads prompts from turn-owned handles and seals output into a managed handle; `model run` runs BeginTurn, generate, FinishTurn and prints a handle receipt. Seeing the text waits for the Track C `A3` reveal |
-| 11 | Every tokenizer parse failure reported the reason `{code}`                                                                                                                                 | Tokenizer refusals could not be told apart                                                  | Fixed 2026-11-17                                                                                                                                                                                                                                                                                                                                                      |
+| # | Finding | Effect | Status |
+| --- | --- | --- | --- |
+| 1 | `daemon start` needs `assets/calibration.corpus` in the working directory, and the repository has none | Development fleet will not start from a clean checkout | Handled by `scripts/l1-alpha-smoke.sh`, which builds the inputs privately |
+| 2 | `model admit` hardcodes the target classification `internal_l2` (`ctl.rs`, `model_admit`) | No model can be admitted at `L1`: "artifact required floor L2 exceeds host profile L1" | Fixed 2026-11-17: development classification now follows the manifest's minimum profile |
+| 3 | At `L2`, local admission of a classified model is refused (`AUTHENTICATED_DOWNLOAD_REQUIRED`) | The same command cannot be used for an `L2` comparison | By design as far as read; not an `L1` blocker |
+| 4 | Bind fetches the calibration corpus through `FetchTarget`, which refuses any target carrying `min_profile`, and the corpus is published with `min_profile` | Bind fails with `MODEL_DESCRIPTOR_REQUIRED` unless the corpus is passed on the command line | Fixed 2026-11-17: the corpus target no longer carries profile keys; its digest stays pinned by the signed host config |
+| 5 | No command drives generation. `turn submit` only compiles a plan | Nothing end to end produces model output outside the test suite | Fixed 2026-11-17: `mcp-enclave --dev model run` |
+| 6 | Runner tests: one release-fence unit test fails intermittently, and two `world_bounded_transport` tests fail every time on macOS when the peer closes before the test sets socket timeouts | Suite is not green | Fixed 2026-11-17: all three were test-harness races or macOS socket behaviour; runner suite green |
+| 7 | The development fleet runs custody with simulated hardware | A Touch ID ceremony in this mode is simulated, not the real sheet | Track C must add a real-hardware path for the `A3` reveal |
+| 8 | The policy bundle had the same profile keys as finding 4, so the agent runtime silently fell back to its deny-all bootstrap policy at every profile | Every governed declassification was denied (`CEDAR_DENY_DECLASSIFY`) | Fixed 2026-11-17; the denial error now names the denying policy ids |
+| 9 | The five-daemon fleet test could never pass on macOS: it put state under `/tmp`, a symlink the daemons rightly refuse | The main end-to-end test had been red unnoticed | Fixed 2026-11-17, and the test now runs at `L1`, asserting the `L1` refusals (YubiKey enrollment, compliance rollup) |
+| 10 | `model run` called the runner (UID 701) directly and printed model plaintext; the agent runtime (UID 704) could drive only the SSM class | Generation skipped the turn lifecycle and the custody boundary | Fixed 2026-11-17: 701 accepts `GenerateStructured`, `Think` and `Plan` only from 704 (or the same-UID dev fleet); 704's turn-scoped `ModelGenerateTurn` reads prompts from turn-owned handles and seals output into a managed handle; `model run` runs BeginTurn, generate, FinishTurn and prints a handle receipt. Seeing the text waits for the Track C `A3` reveal |
+| 11 | Every tokenizer parse failure reported the reason `{code}` | Tokenizer refusals could not be told apart | Fixed 2026-11-17 |
 
 **Constraint that needs a decision.** The files that must change
 (`ctl.rs`, `service.rs`, `adapter.rs`, the test files) are each hash-pinned in
@@ -349,7 +349,7 @@ about 0.5 s per request. Reproduce with:
 ```sh
 python3 -I scripts/fetch-trained-model.py smollm2   # plus config.json and tokenizer.json at the pinned revision
 cargo build -p enclave-model-runnerd --features mlx-native --bin enclave-mlx-worker
-cargo build -p depot-enclave --features simulation
+cargo build -p mcp-enclave --features simulation
 target/debug/enclave-pack --class AR_CAUSAL --hf-llama target/phase4-trained-mlx --model-id smollm2-135m --out-dir target/smollm2-pack
 depot_MLX_WORKER=$PWD/target/debug/enclave-mlx-worker AR_PACKAGE_DIR=target/smollm2-pack scripts/l1-alpha-smoke.sh
 ```
@@ -372,7 +372,7 @@ arenas and sends it with each request. Against the independent `rwkv` 0.8.32
 reference (`RWKV_x070`, CPU fp32) every tokenizer case, the state layout and
 both 24-token greedy outputs are identical, and top-10 logits agree within
 1.3e-5. In the development fleet RWKV-7 classifies the outage ticket as
-`Critical`, with the boundary anchor applied, at a runner footprint of
+` Critical`, with the boundary anchor applied, at a runner footprint of
 33 MiB. Reproduce with:
 
 ```sh
@@ -477,7 +477,7 @@ Decisions and findings in M6:
   runs use `caffeinate -i`; a closed lid still sleeps the machine.
 
 Known test debt outside the alpha path, failing identically on the commit
-before these changes: 35 `depot-enclave` unit tests in deployment upgrade and
+before these changes: 35 `mcp-enclave` unit tests in deployment upgrade and
 OIDC session protection, two `f118` audit tests (symlinked `/tmp`), one
 broker-deployment test and two owned-WebKit tests.
 
@@ -491,14 +491,14 @@ broker-deployment test and two owned-WebKit tests.
 - Refusal matrix for the four real-weight models, through the runner's own
   `Bind` request, each followed by a probe that finds no bound model:
 
-| Mutation                                       | SmolLM2                               | RWKV-7              | Qwen3+EAGLE-3       | V-JEPA 2                       |
-|------------------------------------------------|---------------------------------------|---------------------|---------------------|--------------------------------|
-| One flipped weight byte                        | `ARTIFACT_SHA256_MISMATCH`            | same                | same                | same                           |
-| Inline manifest differs from the signed target | `MODEL_MANIFEST_UNSIGNED`             | same                | same                | same                           |
-| Wrong class, honestly signed                   | `FRAMEWORK_BACKEND_CLASS_UNSUPPORTED` | same                | same                | same                           |
-| Declared eager companion not supplied          | `COMPANIONS_MISSING`                  | same                | same                | same                           |
-| Embedded companion removed, re-digested        | `TOKENIZER_MISSING`                   | `TOKENIZER_MISSING` | `TOKENIZER_MISSING` | `TENSOR_MISSING` (safety cone) |
-| `gguf` format, honestly signed                 | `ARTIFACT_FORMAT_UNSUPPORTED`         | same                | same                | same                           |
+| Mutation | SmolLM2 | RWKV-7 | Qwen3+EAGLE-3 | V-JEPA 2 |
+| --- | --- | --- | --- | --- |
+| One flipped weight byte | `ARTIFACT_SHA256_MISMATCH` | same | same | same |
+| Inline manifest differs from the signed target | `MODEL_MANIFEST_UNSIGNED` | same | same | same |
+| Wrong class, honestly signed | `FRAMEWORK_BACKEND_CLASS_UNSUPPORTED` | same | same | same |
+| Declared eager companion not supplied | `COMPANIONS_MISSING` | same | same | same |
+| Embedded companion removed, re-digested | `TOKENIZER_MISSING` | `TOKENIZER_MISSING` | `TOKENIZER_MISSING` | `TENSOR_MISSING` (safety cone) |
+| `gguf` format, honestly signed | `ARTIFACT_FORMAT_UNSUPPORTED` | same | same | same |
 
 ```sh
 depot_REQUIRE_REFUSAL_MATRIX=1 depot_MLX_WORKER=$PWD/$CARGO_TARGET_DIR/debug/enclave-mlx-worker \
@@ -507,7 +507,6 @@ depot_REQUIRE_REFUSAL_MATRIX=1 depot_MLX_WORKER=$PWD/$CARGO_TARGET_DIR/debug/enc
 
   Takes about 90 s; it reads the packages under `target/*-pack`. LLaDA joins
   the matrix with M4.
-
 - Cancellation during real compute withholds output for all four. Each test
   times an uncancelled request, starts it again and sends `Zeroize` a third
   of the way in; the request must still be running at the wipe and must
@@ -517,12 +516,12 @@ depot_REQUIRE_REFUSAL_MATRIX=1 depot_MLX_WORKER=$PWD/$CARGO_TARGET_DIR/debug/enc
   stops within one token); their partial output is wiped. A V-JEPA 2 plan is
   one indivisible ~0.55 s step that the release fence withholds.
 
-| Model         | Request                    | Wipe at | Request ends | Refusal                |
-|---------------|----------------------------|---------|--------------|------------------------|
-| SmolLM2       | structured, 2 KB prompt    | 1.43 s  | 1.46 s       | `GENERATION_CANCELLED` |
-| RWKV-7        | 128-byte SSM generation    | 1.00 s  | 1.01 s       | `GENERATION_CANCELLED` |
-| Qwen3+EAGLE-3 | 96-byte speculative decode | 1.23 s  | 1.31 s       | `GENERATION_CANCELLED` |
-| V-JEPA 2      | one 16-candidate plan      | 0.18 s  | 0.55 s       | `MODEL_RELEASE_FENCED` |
+| Model | Request | Wipe at | Request ends | Refusal |
+| --- | --- | --- | --- | --- |
+| SmolLM2 | structured, 2 KB prompt | 1.43 s | 1.46 s | `GENERATION_CANCELLED` |
+| RWKV-7 | 128-byte SSM generation | 1.00 s | 1.01 s | `GENERATION_CANCELLED` |
+| Qwen3+EAGLE-3 | 96-byte speculative decode | 1.23 s | 1.31 s | `GENERATION_CANCELLED` |
+| V-JEPA 2 | one 16-candidate plan | 0.18 s | 0.55 s | `MODEL_RELEASE_FENCED` |
 
 ```sh
 depot_REQUIRE_CANCELLATION=1 depot_MLX_WORKER=$PWD/$CARGO_TARGET_DIR/debug/enclave-mlx-worker \
@@ -642,7 +641,6 @@ Both gaps from day one are closed, and LLaDA-8B runs on real weights.
 
 The source work is done and tested in software. The physical run waits for
 the user at the console. Decisions (user, 2026-11-18):
-
 - **Trust path:** dev-only same-UID trust, with **builder-generated,
   root-owned cdhash pins** (one `sudo`). No Apple Developer account; the
   person who builds owns the trust root.
@@ -651,7 +649,6 @@ the user at the console. Decisions (user, 2026-11-18):
   ID / Team ID remains the beta gate.
 
 Gaps found and closed:
-
 1. **No `L1` biometric enrollment existed**, so a real `L1` ceremony
    checked Touch ID against the SEP epoch key and could never pass. Now
    `vault enroll-biometric`: one Touch ID, the helper creates the key,
@@ -665,12 +662,11 @@ Gaps found and closed:
    the trusted display.
 
 Shipped:
-
 - **Commits:** `d0924705` (custody, 704, CLI) and `2e869c4e` (helper dev
   trust path, `scripts/pin-local-build.sh`, `scripts/track-c-ceremony.sh`,
   packaging guard).
 - **Tests (all pass):** custody 26, 704 7. The pre-existing failures are
-  unchanged: 35 in the `depot-enclave` lib (OIDC and target upgrade) and 6 in
+  unchanged: 35 in the `mcp-enclave` lib (OIDC and target upgrade) and 6 in
   the custody lib, all failing on the base commit too.
 - **Docs:** FS-703 Rev 2.2, FS-704 Rev 1.8, FS-706 Rev 2.6, ADR-022,
   threat model 3.4.0 (T-C1–T-C7), AP-02, the runbook
@@ -678,7 +674,6 @@ Shipped:
   addendum and CONTRIBUTING.
 
 Still open in Track C:
-
 - **The physical run** (three Touch IDs: enroll, lease, reveal). Its
   receipts go into AP-02 and the release note.
 - **Routing `A2` tool calls through the lease.** The alpha lock has no

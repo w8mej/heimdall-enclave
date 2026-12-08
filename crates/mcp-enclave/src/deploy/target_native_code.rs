@@ -68,7 +68,7 @@ trait StaticBackend {
 
 fn role(identifier:&str)->Option<(&'static str,bool)> {
     Some(match identifier {
-        "com.enterprise.enclave.ctl"=>("depot-enclave",false),
+        "com.enterprise.enclave.ctl"=>("mcp-enclave",false),
         "com.enterprise.enclave.adapter"=>("enclave-model-runnerd",false),
         "com.enterprise.enclave.cas"=>("enclave-swarm-syncd",false),
         "com.enterprise.enclave.apfs-broker"=>("enclave-apfs-broker",false),

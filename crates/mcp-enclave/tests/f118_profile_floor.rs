@@ -2,20 +2,22 @@
 //! accounts, SEP/enrollment, network policy, or production authority changes.
 use enclave_core::{daemon::DaemonId, host_config::{EnclaveHostConfig, HOST_CONFIG_TARGET}, ipc::PeerCredentials, profile::Profile};
 use enclave_swarm_syncd::service::{CasConfig, CasRequest, CasResponse, CasService};
-use depot_enclave::devtuf::DevRepo;
+use mcp_enclave::devtuf::DevRepo;
 use std::{path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
 
 fn config(floor: Profile) -> Vec<u8> {
     EnclaveHostConfig { profile_floor: floor, ifc_grant_public_key:hex::encode(ed25519_dalek::SigningKey::from_bytes(&[0x42;32]).verifying_key().to_bytes()), ohttp_key_config:None,
-        calibration_corpus_digest:"01".repeat(32), vk_digest:"02".repeat(32), depot_lock_digest:"03".repeat(32),
-        fido_mds_allowlist_digest:"04".repeat(32), codesign_pins:None }.to_json_bytes().unwrap()
+        calibration_corpus_digest:"01".repeat(32), vk_digest:"02".repeat(32), mcp_lock_digest:"03".repeat(32),
+        fido_mds_allowlist_digest:"04".repeat(32), codesign_pins:None,
+        l2_namespace_access: Default::default(),
+     }.to_json_bytes().unwrap()
 }
 struct Process { child: Child, stderr: PathBuf }
 impl Process {
     fn spawn(base: &Path, socket: &Path, d: DaemonId, profile: Profile, extra: &[String]) -> Self {
         let stderr=base.join(format!("child-{}-{}.log",d.uid(),enclave_core::rng::u64()));
         let file=std::fs::File::create(&stderr).unwrap();
-        let child=Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+        let child=Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
             .args(["__daemon", &d.uid().to_string(), "--socket-dir"]).arg(socket)
             .args(["--profile", &profile.to_string(), "--dev-same-uid", "--simulated-hardware", "--no-audit"])
             .args(extra).stdin(Stdio::null()).stdout(Stdio::null()).stderr(file).spawn().unwrap();
@@ -161,10 +163,10 @@ fn f118_valid_entries_serve_then_recheck_a_raised_floor_and_allow_cleanup() {
         // Generic JSON value accepts all actual cleanup response variants.
         let result:enclave_core::error::EnclaveResult<serde_json::Value>=enclave_core::ipc::Client::connect(&f.socket.join(d.socket_name()),enclave_core::ipc::geteuid()).unwrap().call(&cleanup);
         assert!(result.is_ok(),"cleanup blocked for {d}: {result:?}");
-        let mut env=depot_enclave::ctl::Env::dev(&f.base,Profile::L1);env.socket_dir=f.socket.clone();
-        let session=depot_enclave::ctl::DevSession {pids:std::collections::BTreeMap::from([(d.uid(),p.child.id())]),profile:Some(Profile::L1),intent_helper_pid:None};
+        let mut env=mcp_enclave::ctl::Env::dev(&f.base,Profile::L1);env.socket_dir=f.socket.clone();
+        let session=mcp_enclave::ctl::DevSession {pids:std::collections::BTreeMap::from([(d.uid(),p.child.id())]),profile:Some(Profile::L1),intent_helper_pid:None,dev_seed_pid:None};
         std::fs::write(f.base.join("dev-session.json"),serde_json::to_vec(&session).unwrap()).unwrap();
-        assert_eq!(depot_enclave::ctl::stop(&env).unwrap(),1,"restricted private daemon could not be stopped");
+        assert_eq!(mcp_enclave::ctl::stop(&env).unwrap(),1,"restricted private daemon could not be stopped");
         drop(p);
         let _=std::fs::remove_file(f.socket.join(d.socket_name()));f.set_floor(Profile::L1);
     }

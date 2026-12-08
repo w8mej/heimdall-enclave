@@ -2,7 +2,7 @@
 .PHONY: deploy-L1 deploy-L2 deploy-L3 preflight verify clean-deployment
 
 PROFILE ?= L1
-CLI ?= $(shell if [ -x /opt/enterprise/enclave/bin/depot-enclave ]; then echo /opt/enterprise/enclave/bin/depot-enclave; elif [ -x ./target/release/depot-enclave ]; then echo ./target/release/depot-enclave; elif [ -x ./.enclave-local/dist/bin/depot-enclave ]; then echo ./.enclave-local/dist/bin/depot-enclave; else echo depot-enclave; fi)
+CLI ?= $(shell if [ -x /opt/enterprise/enclave/bin/mcp-enclave ]; then echo /opt/enterprise/enclave/bin/mcp-enclave; elif [ -x ./target/release/mcp-enclave ]; then echo ./target/release/mcp-enclave; elif [ -x ./.enclave-local/dist/bin/mcp-enclave ]; then echo ./.enclave-local/dist/bin/mcp-enclave; else echo mcp-enclave; fi)
 SUDO ?= $(shell if [ "$$(id -u)" -ne 0 ]; then echo "sudo"; fi)
 
 BUILD_IF_NEEDED = @if [ ! -f .enclave-local/dist/codesign-pins.json ]; then \

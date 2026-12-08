@@ -10,6 +10,8 @@ updates:
       time: "06:00"
       timezone: "America/Los_Angeles"
     open-pull-requests-limit: 10
+    reviewers:
+      - "OWNER_ORG/security-architects"
     commit-message:
       prefix: "deps(cargo)"
       include: "scope"
@@ -29,6 +31,8 @@ updates:
       time: "06:00"
       timezone: "America/Los_Angeles"
     open-pull-requests-limit: 5
+    reviewers:
+      - "OWNER_ORG/security-architects"
     commit-message:
       prefix: "ci(actions)"
       include: "scope"
@@ -39,6 +43,8 @@ updates:
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 5
+    reviewers:
+      - "OWNER_ORG/security-architects"
     commit-message:
       prefix: "deps(pip)"
       include: "scope"

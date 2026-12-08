@@ -11,7 +11,7 @@ use enclave_core::{
 };
 use enclave_model_runnerd::{arena::ZeroizeTrigger, service::{RunnerRequest, RunnerResponse}};
 use enclave_swarm_syncd::service::{CasRequest, CasResponse};
-use depot_enclave::devtuf::DevRepo;
+use mcp_enclave::devtuf::DevRepo;
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -39,9 +39,11 @@ fn config(floor: Profile) -> Vec<u8> {
         ohttp_key_config: None,
         calibration_corpus_digest: "01".repeat(32),
         vk_digest: "02".repeat(32),
-        depot_lock_digest: "03".repeat(32),
+        mcp_lock_digest: "03".repeat(32),
         fido_mds_allowlist_digest: "04".repeat(32),
         codesign_pins: None,
+        l2_namespace_access: Default::default(),
+    
     }.to_json_bytes().unwrap()
 }
 
@@ -49,7 +51,7 @@ struct Process(Child);
 impl Process {
     fn start(base: &Path, mesh: &Path, daemon: DaemonId, extra: &[String]) -> Self {
         let log = std::fs::File::create(base.join(format!("{}.log", daemon.uid()))).unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+        let child = Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
             .args(["__daemon", &daemon.uid().to_string(), "--dev-same-uid", "--no-audit", "--profile", "L2", "--socket-dir"])
             .arg(mesh).args(extra).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log)
             .spawn().unwrap();
@@ -219,8 +221,8 @@ fn f118_audit_restricted_cas_reserves_only_exact_host_configuration_routes() {
 fn f118_audit_dev_start_preserves_live_restricted_socket_and_stop_checks_kernel_pid() {
     use std::os::unix::fs::MetadataExt;
     let dir = PrivateDir::new();
-    let env = depot_enclave::ctl::Env::dev(&dir.0, Profile::L2);
-    depot_enclave::ctl::prepare_dev_state_at(&env, &common::host_inputs(&dir.0)).unwrap();
+    let env = mcp_enclave::ctl::Env::dev(&dir.0, Profile::L2);
+    mcp_enclave::ctl::prepare_dev_state_at(&env, &common::host_inputs(&dir.0)).unwrap();
     // Deliberately omit --tuf-repo: this real CAS entry is alive and restricted
     // pending metadata/configuration management, rather than a healthy daemon.
     let cas = Process::start(&dir.0, &env.socket_dir, DaemonId::SwarmSync, &[
@@ -232,8 +234,8 @@ fn f118_audit_dev_start_preserves_live_restricted_socket_and_stop_checks_kernel_
     let old_socket = std::fs::metadata(&path).unwrap();
     let before = env.connect(DaemonId::SwarmSync).unwrap().server.pid;
     assert_eq!(before, Some(i32::try_from(cas.0.id()).unwrap()));
-    let restricted = depot_enclave::ctl::status_of(&env, DaemonId::SwarmSync).unwrap_err();
-    let start_error = depot_enclave::ctl::start(&env).unwrap_err();
+    let restricted = mcp_enclave::ctl::status_of(&env, DaemonId::SwarmSync).unwrap_err();
+    let start_error = mcp_enclave::ctl::start(&env).unwrap_err();
     assert_eq!(start_error.reason, restricted.reason, "start must return the existing admission refusal");
     assert!(!env.audit_dir.join("cas/cas.log").exists(), "start prepared a duplicate daemon launch");
     let after = std::fs::metadata(&path).unwrap();
@@ -244,17 +246,18 @@ fn f118_audit_dev_start_preserves_live_restricted_socket_and_stop_checks_kernel_
     // permission to signal another process. Both children belong to this test.
     let mut unrelated = Process(Command::new("/bin/sleep").arg("60")
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
-    let session = |pid| depot_enclave::ctl::DevSession {
+    let session = |pid| mcp_enclave::ctl::DevSession {
         pids: [(DaemonId::SwarmSync.uid(), pid)].into_iter().collect(),
         profile: Some(Profile::L2),
         intent_helper_pid: None,
+        dev_seed_pid: None,
     };
     let session_path = dir.0.join("dev-session.json");
     std::fs::write(&session_path, serde_json::to_vec(&session(unrelated.0.id())).unwrap()).unwrap();
-    assert_eq!(depot_enclave::ctl::stop(&env).unwrap(), 0);
+    assert_eq!(mcp_enclave::ctl::stop(&env).unwrap(), 0);
     assert!(unrelated.0.try_wait().unwrap().is_none(), "forged session signalled unrelated child");
     assert_eq!(env.connect(DaemonId::SwarmSync).unwrap().server.pid, before);
     std::fs::write(&session_path, serde_json::to_vec(&session(cas.0.id())).unwrap()).unwrap();
-    assert_eq!(depot_enclave::ctl::stop(&env).unwrap(), 1);
+    assert_eq!(mcp_enclave::ctl::stop(&env).unwrap(), 1);
     assert!(env.connect(DaemonId::SwarmSync).is_err(), "restricted genuine child was not stopped");
 }

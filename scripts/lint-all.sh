@@ -10,11 +10,11 @@ cd "${ROOT_DIR}" || exit 1
 
 RUN_FUZZ=0
 for arg in "$@"; do
-	case "$arg" in
-	--fuzz | --with-fuzz)
-		RUN_FUZZ=1
-		;;
-	esac
+  case "$arg" in
+    --fuzz|--with-fuzz)
+      RUN_FUZZ=1
+      ;;
+  esac
 done
 
 TOTAL_STAGES=9
@@ -23,20 +23,20 @@ PASSED_STAGES=()
 SKIPPED_STAGES=()
 
 record_result() {
-	local stage_num="$1"
-	local stage_name="$2"
-	local exit_code="$3"
+  local stage_num="$1"
+  local stage_name="$2"
+  local exit_code="$3"
 
-	if [ "$exit_code" -eq 0 ]; then
-		PASSED_STAGES+=("Stage ${stage_num}: ${stage_name}")
-		echo "[✓] Stage ${stage_num} [${stage_name}] Passed cleanly."
-	elif [ "$exit_code" -eq 99 ]; then
-		SKIPPED_STAGES+=("Stage ${stage_num}: ${stage_name}")
-		echo "[-] Stage ${stage_num} [${stage_name}] Skipped (optional tool not installed)."
-	else
-		FAILED_STAGES+=("Stage ${stage_num}: ${stage_name} (exit code ${exit_code})")
-		echo "[!] Stage ${stage_num} [${stage_name}] Reported issues (audit logged, continuing)."
-	fi
+  if [ "$exit_code" -eq 0 ]; then
+    PASSED_STAGES+=("Stage ${stage_num}: ${stage_name}")
+    echo "[✓] Stage ${stage_num} [${stage_name}] Passed cleanly."
+  elif [ "$exit_code" -eq 99 ]; then
+    SKIPPED_STAGES+=("Stage ${stage_num}: ${stage_name}")
+    echo "[-] Stage ${stage_num} [${stage_name}] Skipped (optional tool not installed)."
+  else
+    FAILED_STAGES+=("Stage ${stage_num}: ${stage_name} (exit code ${exit_code})")
+    echo "[!] Stage ${stage_num} [${stage_name}] Reported issues (audit logged, continuing)."
+  fi
 }
 
 echo "=================================================================="
@@ -51,13 +51,13 @@ echo ""
 echo "[*] [Stage 1/${TOTAL_STAGES}] Scanning for Leaked Credentials & Enclave Keys..."
 STAGE1_STATUS=0
 if command -v trufflehog &>/dev/null; then
-	trufflehog git "file://${ROOT_DIR}" --only-verified --results=verified 2>/dev/null || STAGE1_STATUS=$?
+  trufflehog git "file://${ROOT_DIR}" --only-verified --results=verified 2>/dev/null || STAGE1_STATUS=$?
 elif command -v gitleaks &>/dev/null; then
-	gitleaks detect --no-git -v || STAGE1_STATUS=$?
+  gitleaks detect --no-git -v || STAGE1_STATUS=$?
 elif command -v trunk &>/dev/null; then
-	trunk check --filter=trufflehog --upstream HEAD || STAGE1_STATUS=$?
+  trunk check --filter=trufflehog --upstream HEAD || STAGE1_STATUS=$?
 else
-	STAGE1_STATUS=99
+  STAGE1_STATUS=99
 fi
 record_result 1 "Secrets & Key Scan" "$STAGE1_STATUS"
 
@@ -68,16 +68,16 @@ echo ""
 echo "[*] [Stage 2/${TOTAL_STAGES}] Linting Markdown and Architecture Specifications..."
 STAGE2_STATUS=0
 if command -v markdownlint-cli2 &>/dev/null; then
-	markdownlint-cli2 "**/*.md" "**/*.me" "#target" "#.git" 2>/dev/null || STAGE2_STATUS=$?
+  markdownlint-cli2 "**/*.md" "**/*.me" "#target" "#.git" 2>/dev/null || STAGE2_STATUS=$?
 elif command -v trunk &>/dev/null; then
-	trunk check --filter=markdownlint,prettier 2>/dev/null || STAGE2_STATUS=$?
+  trunk check --filter=markdownlint,prettier 2>/dev/null || STAGE2_STATUS=$?
 else
-	STAGE2_STATUS=99
+  STAGE2_STATUS=99
 fi
 
 if command -v lychee &>/dev/null; then
-	echo " -> Checking documentation links with lychee..."
-	lychee --offline --exclude-mail --exclude-path target/ "**/*.md" "**/*.me" 2>/dev/null || true
+  echo " -> Checking documentation links with lychee..."
+  lychee --offline --exclude-mail --exclude-path target/ "**/*.md" "**/*.me" 2>/dev/null || true
 fi
 record_result 2 "Markdown & Documentation" "$STAGE2_STATUS"
 
@@ -93,8 +93,8 @@ cargo clippy --workspace --all-targets -- -D warnings || STAGE3_STATUS=$?
 
 echo " -> Running cargo fmt check..."
 cargo fmt --all -- --check || {
-	echo "    [Note] Code formatting differences found. (Run 'cargo fmt --all' to apply)"
-	STAGE3_STATUS=1
+  echo "    [Note] Code formatting differences found. (Run 'cargo fmt --all' to apply)"
+  STAGE3_STATUS=1
 }
 
 # F104: every entry point uses the same policy and requires both tools. Missing
@@ -111,21 +111,21 @@ echo ""
 echo "[*] [Stage 4/${TOTAL_STAGES}] Running Semantic SAST & AST Taint Analysis..."
 STAGE4_STATUS=0
 if command -v semgrep &>/dev/null; then
-	semgrep scan \
-		--exclude="target" \
-		--exclude=".trunk" \
-		--config "p/rust" \
-		--config "p/python" \
-		--config "p/security-audit" \
-		--config ".semgrep.yml" \
-		--exclude-rule "rust.lang.security.unsafe-usage.unsafe-usage" \
-		--exclude-rule "rust.lang.security.temp-dir.temp-dir" \
-		--exclude-rule "rust.lang.security.args.args" \
-		--exclude-rule "rust.lang.security.current-exe.current-exe" \
-		--exclude-rule "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions" \
-		2>/dev/null || STAGE4_STATUS=$?
+  semgrep scan \
+    --exclude="target" \
+    --exclude=".trunk" \
+    --config "p/rust" \
+    --config "p/python" \
+    --config "p/security-audit" \
+    --config ".semgrep.yml" \
+    --exclude-rule "rust.lang.security.unsafe-usage.unsafe-usage" \
+    --exclude-rule "rust.lang.security.temp-dir.temp-dir" \
+    --exclude-rule "rust.lang.security.args.args" \
+    --exclude-rule "rust.lang.security.current-exe.current-exe" \
+    --exclude-rule "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions" \
+    2>/dev/null || STAGE4_STATUS=$?
 else
-	STAGE4_STATUS=99
+  STAGE4_STATUS=99
 fi
 record_result 4 "Semgrep AST & Taint" "$STAGE4_STATUS"
 
@@ -138,19 +138,19 @@ STAGE5_STATUS=0
 PYTHON_SCANNED=0
 
 if command -v ruff &>/dev/null; then
-	echo " -> Running ruff check..."
-	ruff check scripts/ tests/ examples/executive-poc/identity/ examples/executive-poc/depot/ || STAGE5_STATUS=$?
-	PYTHON_SCANNED=1
+  echo " -> Running ruff check..."
+  ruff check scripts/ tests/ examples/executive-poc/identity/ examples/executive-poc/mcp/ || STAGE5_STATUS=$?
+  PYTHON_SCANNED=1
 fi
 
 if command -v bandit &>/dev/null; then
-	echo " -> Running bandit security scan..."
-	bandit -c pyproject.toml -r scripts/ tests/ examples/executive-poc/identity/ examples/executive-poc/depot/ -ll || STAGE5_STATUS=$?
-	PYTHON_SCANNED=1
+  echo " -> Running bandit security scan..."
+  bandit -c pyproject.toml -r scripts/ tests/ examples/executive-poc/identity/ examples/executive-poc/mcp/ -ll || STAGE5_STATUS=$?
+  PYTHON_SCANNED=1
 fi
 
 if [ "$PYTHON_SCANNED" -eq 0 ]; then
-	STAGE5_STATUS=99
+  STAGE5_STATUS=99
 fi
 record_result 5 "Python Quality & SAST (Ruff/Bandit)" "$STAGE5_STATUS"
 
@@ -161,16 +161,16 @@ echo ""
 echo "[*] [Stage 6/${TOTAL_STAGES}] Linting Shell Scripts & Apple Launchd Plists..."
 STAGE6_STATUS=0
 if command -v shellcheck &>/dev/null; then
-	echo " -> Running shellcheck across scripts/ and packaging/..."
-	shellcheck scripts/*.sh || STAGE6_STATUS=$?
-	if [ -d "packaging/macos" ]; then
-		shellcheck packaging/macos/*.sh || STAGE6_STATUS=$?
-	fi
+  echo " -> Running shellcheck across scripts/ and packaging/..."
+  shellcheck scripts/*.sh || STAGE6_STATUS=$?
+  if [ -d "packaging/macos" ]; then
+    shellcheck packaging/macos/*.sh || STAGE6_STATUS=$?
+  fi
 fi
 
 if command -v plutil &>/dev/null; then
-	echo " -> Verifying LaunchDaemon plists with plutil..."
-	find launchd -name "*.plist" -exec plutil -lint {} + || STAGE6_STATUS=$?
+  echo " -> Verifying LaunchDaemon plists with plutil..."
+  find launchd -name "*.plist" -exec plutil -lint {} + || STAGE6_STATUS=$?
 fi
 record_result 6 "Shellcheck & Launchd Plists" "$STAGE6_STATUS"
 
@@ -182,14 +182,14 @@ echo "[*] [Stage 7/${TOTAL_STAGES}] Validating Enclave Policies & Lean 4 AST Inv
 STAGE7_STATUS=0
 
 if command -v opa &>/dev/null; then
-	echo " -> Running opa check & test on examples/executive-poc/policies/..."
-	opa check examples/executive-poc/policies/ || STAGE7_STATUS=$?
-	opa test examples/executive-poc/policies/ -v || STAGE7_STATUS=$?
+  echo " -> Running opa check & test on examples/executive-poc/policies/..."
+  opa check examples/executive-poc/policies/ || STAGE7_STATUS=$?
+  opa test examples/executive-poc/policies/ -v || STAGE7_STATUS=$?
 fi
 
 if [ -f "scripts/check-lean.py" ]; then
-	echo " -> Verifying Lean 4 formal verification proofs (check V23)..."
-	python3 scripts/check-lean.py || STAGE7_STATUS=$?
+  echo " -> Verifying Lean 4 formal verification proofs (check V23)..."
+  python3 scripts/check-lean.py || STAGE7_STATUS=$?
 fi
 record_result 7 "Enclave Policies & Formal Proofs" "$STAGE7_STATUS"
 
@@ -202,23 +202,23 @@ STAGE8_STATUS=0
 SCHEMA_SCANNED=0
 
 if python3 -c "import jsonschema" &>/dev/null; then
-	echo " -> Validating JSON schemas and wire payloads (check V18)..."
-	python3 -c "import tests.checks as c; c.v18()" || STAGE8_STATUS=$?
-	SCHEMA_SCANNED=1
+  echo " -> Validating JSON schemas and wire payloads (check V18)..."
+  python3 -c "import tests.checks as c; c.v18()" || STAGE8_STATUS=$?
+  SCHEMA_SCANNED=1
 fi
 
 if command -v yamllint &>/dev/null; then
-	echo " -> Checking YAML configurations..."
-	yamllint -d "{extends: default, rules: {line-length: disable, comments: disable, comments-indentation: disable, brackets: disable, indentation: disable, truthy: disable, document-start: disable}}" .github/workflows/ || STAGE8_STATUS=$?
-	SCHEMA_SCANNED=1
+  echo " -> Checking YAML configurations..."
+  yamllint -d "{extends: default, rules: {line-length: disable, comments: disable, comments-indentation: disable, brackets: disable, indentation: disable, truthy: disable, document-start: disable}}" .github/workflows/ || STAGE8_STATUS=$?
+  SCHEMA_SCANNED=1
 fi
 
 if [ "$SCHEMA_SCANNED" -eq 0 ]; then
-	if command -v trunk &>/dev/null; then
-		trunk check --filter=taplo,yamllint,actionlint 2>/dev/null || STAGE8_STATUS=$?
-	else
-		STAGE8_STATUS=99
-	fi
+  if command -v trunk &>/dev/null; then
+    trunk check --filter=taplo,yamllint,actionlint 2>/dev/null || STAGE8_STATUS=$?
+  else
+    STAGE8_STATUS=99
+  fi
 fi
 record_result 8 "Schemas, TOML & YAML" "$STAGE8_STATUS"
 
@@ -229,14 +229,14 @@ echo ""
 echo "[*] [Stage 9/${TOTAL_STAGES}] Verifying Formal Model Bisimulation & Invariant Fuzzing..."
 STAGE9_STATUS=0
 if [ "$RUN_FUZZ" -eq 1 ]; then
-	if [ -x "scripts/run-fuzz.sh" ]; then
-		./scripts/run-fuzz.sh --iterations=5000 || STAGE9_STATUS=$?
-	else
-		cargo test --package enclave-agent-runtime --test formal_conformance_fuzz -- --test-threads=1 || STAGE9_STATUS=$?
-	fi
-	record_result 9 "Formal Bisimulation & Invariant Fuzzing" "$STAGE9_STATUS"
+  if [ -x "scripts/run-fuzz.sh" ]; then
+    ./scripts/run-fuzz.sh --iterations=5000 || STAGE9_STATUS=$?
+  else
+    cargo test --package enclave-agent-runtime --test formal_conformance_fuzz -- --test-threads=1 || STAGE9_STATUS=$?
+  fi
+  record_result 9 "Formal Bisimulation & Invariant Fuzzing" "$STAGE9_STATUS"
 else
-	record_result 9 "Formal Bisimulation Fuzzing (opt-in; run with --fuzz)" 99
+  record_result 9 "Formal Bisimulation Fuzzing (opt-in; run with --fuzz)" 99
 fi
 
 # ------------------------------------------------------------------------------
@@ -251,18 +251,18 @@ echo " Skipped Stages:   ${#SKIPPED_STAGES[@]}"
 echo " Stages with Issues: ${#FAILED_STAGES[@]}"
 
 if [ ${#FAILED_STAGES[@]} -gt 0 ]; then
-	echo ""
-	echo "Findings requiring attention:"
-	for f in "${FAILED_STAGES[@]}"; do
-		echo "  - $f"
-	done
-	echo "=================================================================="
-	exit 1
+  echo ""
+  echo "Findings requiring attention:"
+  for f in "${FAILED_STAGES[@]}"; do
+    echo "  - $f"
+  done
+  echo "=================================================================="
+  exit 1
 else
-	echo ""
-	echo " All executed stages passed cleanly!"
-	echo "=================================================================="
-	exit 0
+  echo ""
+  echo " All executed stages passed cleanly!"
+  echo "=================================================================="
+  exit 0
 fi
 
 # ==============================================================================
@@ -281,7 +281,7 @@ fi
 # # python3 -m security_agents.graph_orchestrator \
 # #   --config .enclave-local/security-board.json \
 # #   --graph-depth exhaustive \
-# #   --actors "crypto-auditor,memory-safety-oracle,depot-boundary-sentinel" \
+# #   --actors "crypto-auditor,memory-safety-oracle,mcp-boundary-sentinel" \
 # #   --threat-model "enclave-escape,zk-constraint-underconstrained,prompt-injection" \
 # #   --attestation-output target/security-board-attestation.zkproof \
 # #   --consensus-threshold 0.98
@@ -299,7 +299,7 @@ fi
 # # echo ""
 # # echo "[*] [DIFF-AUDIT] Building AST Differential Artifact & Dependency Delta Slice..."
 # # TARGET_BASE="${1:-origin/main}"
-# # DIFF_ARTIFACT_DIR="$(mktemp -d /tmp/depot-diff-audit-XXXXXX)"
+# # DIFF_ARTIFACT_DIR="$(mktemp -d /tmp/mcp-diff-audit-XXXXXX)"
 # #
 # # git diff "${TARGET_BASE}...HEAD" --stat > "${DIFF_ARTIFACT_DIR}/git-diff.patch"
 # # cargo tree --depth 2 --prefix none --target all > "${DIFF_ARTIFACT_DIR}/dependency-tree.lock"

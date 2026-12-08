@@ -3,8 +3,8 @@
 //! outputs through a fake runner; nothing on the host is changed.
 #![cfg(target_os = "macos")]
 
-use depot_enclave::deploy::preflight::evaluate_preflight_with;
-use depot_enclave::syscmd::Runner;
+use mcp_enclave::deploy::preflight::evaluate_preflight_with;
+use mcp_enclave::syscmd::Runner;
 use std::cell::RefCell;
 use std::io;
 use std::os::unix::process::ExitStatusExt;
@@ -66,7 +66,7 @@ const SIP_WITHOUT_DEBUG: Answer = Ok((
 
 const SMALL_FOOTPRINT: Option<u64> = Some(1);
 
-fn run(fv: Answer, sip: Answer) -> (depot_enclave::deploy::preflight::PreflightResult, Fake) {
+fn run(fv: Answer, sip: Answer) -> (mcp_enclave::deploy::preflight::PreflightResult, Fake) {
     let fake = Fake::new(fv, sip);
     let r = evaluate_preflight_with("L2", SMALL_FOOTPRINT, &fake);
     (r, fake)
@@ -148,11 +148,11 @@ fn filevault_off_and_restart_pending_fail() {
 #[test]
 fn host_probes_report_on() {
     assert!(
-        depot_enclave::deploy::preflight::get_sip_status(),
+        mcp_enclave::deploy::preflight::get_sip_status(),
         "csrutil status on this host"
     );
     assert!(
-        depot_enclave::deploy::preflight::get_filevault_status(),
+        mcp_enclave::deploy::preflight::get_filevault_status(),
         "fdesetup status on this host"
     );
 }

@@ -19,31 +19,21 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, Any, List, Tuple, Optional
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 try:
-    from identity.dpop import (  # noqa: F401
-        KEY_CUSTODY,
-        DPoPProofGenerator,
-        DPoPVerificationError,
-        DPoPVerifier,
-    )
-
+    from identity.dpop import DPoPProofGenerator, DPoPVerifier, DPoPVerificationError, KEY_CUSTODY  # noqa: F401
     ec = True
 except ImportError:  # cryptography not installed
     ec = None
-    DPoPProofGenerator = None
-    DPoPVerifier = None
     KEY_CUSTODY = "SIMULATION_ONLY_SOFTWARE_KEY"
 
 # Strict CodeDirectory flag parser: e.g. "CodeDirectory v=20500 size=1234 flags=0x10000(runtime) hashes=..."
-_CODEDIR_RE = re.compile(
-    r"^CodeDirectory v=\S+ size=\d+ flags=0x([0-9a-fA-F]+)\(([^)]*)\)"
-)
+_CODEDIR_RE = re.compile(r"^CodeDirectory v=\S+ size=\d+ flags=0x([0-9a-fA-F]+)\(([^)]*)\)")
 _RUNTIME_FLAG = 0x10000
 
 
@@ -58,7 +48,7 @@ class MacOSHardwareAttestation:
                 ["sysctl", "-n", "machdep.cpu.brand_string"],
                 capture_output=True,
                 text=True,
-                check=True,
+                check=True
             )
             brand = res.stdout.strip()
             if "Apple" in brand:
@@ -75,13 +65,10 @@ class MacOSHardwareAttestation:
                 ["ioreg", "-r", "-c", "AppleSEPManager"],
                 capture_output=True,
                 text=True,
-                check=True,
+                check=True
             )
             if "AppleSEPManager" in res.stdout:
-                return (
-                    True,
-                    "Apple Secure Enclave Processor (SEP) hardware is active and online.",
-                )
+                return True, "Apple Secure Enclave Processor (SEP) hardware is active and online."
             return False, "AppleSEPManager registry entry not found."
         except Exception as e:
             return False, f"Error inspecting hardware registry: {e}"
@@ -91,7 +78,10 @@ class MacOSHardwareAttestation:
         """Verifies FileVault full disk encryption is actively enabled."""
         try:
             res = subprocess.run(
-                ["fdesetup", "status"], capture_output=True, text=True, check=True
+                ["fdesetup", "status"],
+                capture_output=True,
+                text=True,
+                check=True
             )
             output = res.stdout.strip()
             if "FileVault is On" in output:
@@ -107,12 +97,8 @@ class MacOSCodeSignAttestation:
     @staticmethod
     def parse_codesign_display(display_stderr: str) -> Dict[str, Any]:
         """Parse `codesign -d --verbose=4` output. Only the CodeDirectory line can set hardened_runtime."""
-        info: Dict[str, Any] = {
-            "team_id": None,
-            "hardened_runtime": False,
-            "codedir_flags": None,
-            "authority": [],
-        }
+        info: Dict[str, Any] = {"team_id": None, "hardened_runtime": False, "codedir_flags": None,
+                                "authority": []}
         for raw in display_stderr.splitlines():
             line = raw.strip()
             m = _CODEDIR_RE.match(line)
@@ -120,9 +106,7 @@ class MacOSCodeSignAttestation:
                 flags = int(m.group(1), 16)
                 names = {n.strip() for n in m.group(2).split(",")}
                 info["codedir_flags"] = flags
-                info["hardened_runtime"] = (
-                    bool(flags & _RUNTIME_FLAG) and "runtime" in names
-                )
+                info["hardened_runtime"] = bool(flags & _RUNTIME_FLAG) and "runtime" in names
             elif line.startswith("TeamIdentifier="):
                 info["team_id"] = line.split("=", 1)[1]
             elif line.startswith("Authority="):
@@ -130,12 +114,9 @@ class MacOSCodeSignAttestation:
         return info
 
     @staticmethod
-    def verify_binary(
-        binary_path: str,
-        expected_team_id: Optional[str] = None,
-        require_hardened_runtime: bool = False,
-        codesign_bin: Optional[str] = None,
-    ) -> Tuple[bool, Dict[str, Any]]:
+    def verify_binary(binary_path: str, expected_team_id: Optional[str] = None,
+                      require_hardened_runtime: bool = False,
+                      codesign_bin: Optional[str] = None) -> Tuple[bool, Dict[str, Any]]:
         """
         Fail-closed signature verification. Returns (valid, info). `valid` is True only if
         `codesign --verify --strict` exits 0 (plus the Team ID requirement and, optionally,
@@ -147,57 +128,36 @@ class MacOSCodeSignAttestation:
             return False, result
         codesign = codesign_bin or shutil.which("codesign")
         if not codesign:
-            result["error"] = (
-                "codesign not available (non-macOS host): cannot verify — fail closed"
-            )
+            result["error"] = "codesign not available (non-macOS host): cannot verify — fail closed"
             return False, result
-        verify_cmd: List[str] = [
-            codesign, "--verify", "--strict", "--verbose=4"]
+        verify_cmd: List[str] = [codesign, "--verify", "--strict", "--verbose=4"]
         if expected_team_id:
             if not re.fullmatch(r"[A-Z0-9]{10}", expected_team_id):
-                result["error"] = (
-                    "expected_team_id must be a 10-character Apple Team ID"
-                )
+                result["error"] = "expected_team_id must be a 10-character Apple Team ID"
                 return False, result
-            verify_cmd += [
-                "-R",
-                f'=anchor apple generic and certificate leaf[subject.OU] = "{expected_team_id}"',
-            ]
+            verify_cmd += ["-R", f'=anchor apple generic and certificate leaf[subject.OU] = "{expected_team_id}"']
         verify_cmd.append(binary_path)
         try:
-            verify = subprocess.run(
-                verify_cmd, capture_output=True, text=True, timeout=10
-            )
+            verify = subprocess.run(verify_cmd, capture_output=True, text=True, timeout=10)
         except Exception as exc:
             result["error"] = f"codesign --verify failed to run: {exc}"
             return False, result
         result["verify_returncode"] = verify.returncode
         if verify.returncode != 0:
-            result["error"] = (
-                f"signature verification failed: {verify.stderr.strip()[:300]}"
-            )
+            result["error"] = f"signature verification failed: {verify.stderr.strip()[:300]}"
             return False, result
         try:
-            display = subprocess.run(
-                [codesign, "-d", "--verbose=4", binary_path],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
+            display = subprocess.run([codesign, "-d", "--verbose=4", binary_path],
+                                     capture_output=True, text=True, timeout=10)
         except Exception as exc:
             result["error"] = f"codesign -d failed to run: {exc}"
             return False, result
-        result.update(
-            MacOSCodeSignAttestation.parse_codesign_display(display.stderr))
+        result.update(MacOSCodeSignAttestation.parse_codesign_display(display.stderr))
         if expected_team_id and result.get("team_id") != expected_team_id:
-            result["error"] = (
-                f"Team ID mismatch: expected {expected_team_id!r}, got {result.get('team_id')!r}"
-            )
+            result["error"] = f"Team ID mismatch: expected {expected_team_id!r}, got {result.get('team_id')!r}"
             return False, result
         if require_hardened_runtime and not result.get("hardened_runtime"):
-            result["error"] = (
-                "Hardened Runtime flag (0x10000 runtime) absent on CodeDirectory"
-            )
+            result["error"] = "Hardened Runtime flag (0x10000 runtime) absent on CodeDirectory"
             return False, result
         result["valid"] = True
         return True, result
@@ -222,30 +182,21 @@ def main():
     # 2. Binary code-signature VERIFICATION on the Python interpreter (informational)
     python_path = os.path.realpath(sys.executable)
     ok_cs, cs_info = MacOSCodeSignAttestation.verify_binary(python_path)
-    print(
-        f"[{'PASS' if ok_cs else 'WARN'}] Code Signature ({python_path}): "
-        f"{'valid, team=' + str(cs_info.get('team_id')) if ok_cs else cs_info.get('error')}"
-    )
+    print(f"[{'PASS' if ok_cs else 'WARN'}] Code Signature ({python_path}): "
+          f"{'valid, team=' + str(cs_info.get('team_id')) if ok_cs else cs_info.get('error')}")
 
     # 3. DPoP test (software key — SIMULATION_ONLY)
-    if ec and DPoPProofGenerator is not None and DPoPVerifier is not None:
+    if ec:
         dpop = DPoPProofGenerator()
-        proof = dpop.create_proof(
-            "POST", "https://127.0.0.1:8443/depot/tools/call")
-        DPoPVerifier().verify(proof, "POST", "https://127.0.0.1:8443/depot/tools/call")
-        print(
-            f"[PASS] DPoP proof minted and verified with {KEY_CUSTODY} key "
-            f"(NOT hardware-bound): {proof[:32]}... ({len(proof)} chars)"
-        )
+        proof = dpop.create_proof("POST", "https://127.0.0.1:8443/mcp/tools/call")
+        DPoPVerifier().verify(proof, "POST", "https://127.0.0.1:8443/mcp/tools/call")
+        print(f"[PASS] DPoP proof minted and verified with {KEY_CUSTODY} key "
+              f"(NOT hardware-bound): {proof[:32]}... ({len(proof)} chars)")
     else:
-        print(
-            "[SKIP] cryptography package not installed; skipping DPoP token creation."
-        )
+        print("[SKIP] cryptography package not installed; skipping DPoP token creation.")
 
     overall = ok_cpu and ok_sep and ok_fv
-    print(
-        f"\nFinal Pre-Flight Posture Assessment: {'READY' if overall else 'NON-COMPLIANT'}"
-    )
+    print(f"\nFinal Pre-Flight Posture Assessment: {'READY' if overall else 'NON-COMPLIANT'}")
     sys.exit(0 if overall else 1)
 
 

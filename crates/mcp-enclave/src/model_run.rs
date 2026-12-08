@@ -1,14 +1,27 @@
-//! Development-only model run driver (L1 alpha).
+//! Model run driver.
 //!
-//! Runs the bound execution class once through the agent runtime (UID 704):
-//! BeginTurn with the prompt as an attachment, one turn-scoped generation,
-//! then FinishTurn. UID 704 resolves the prompt from its verified heap, UID
-//! 701 applies every class gate and output guard, and the output is sealed
-//! into a managed handle. This driver reports that handle as a receipt and
-//! never sees model plaintext. It is refused outside the development fleet.
+//! Runs the bound execution class once in one governed turn: the turn
+//! starts with the prompt as an attachment, one turn-scoped generation runs,
+//! then the turn finishes. UID 704 resolves the prompt from its verified
+//! heap, UID 701 applies every class gate and output guard, and the output
+//! is sealed into a managed handle. The driver reports that handle as a
+//! receipt and never sees model plaintext.
+//!
+//! Two routes, one driver:
+//!
+//! * Development fleet: straight to UID 704 (`BeginTurn`), with the Track C
+//!   `--lease` and `--reveal` steps.
+//! * Installed host (WL-01 step 4, B8.2): through the real client gateway
+//!   (UID 708), as the console user. The gateway checks the caller's UID
+//!   and code identity, starts a runtime-owned turn
+//!   (`SubmitExecutableTurn`) and forwards only that owner's generation and
+//!   finish requests, and (B8.4) the turn's `--lease` and `--reveal`. The
+//!   runner's status socket is closed to the console user: UID 701 still
+//!   refuses a request its bound class cannot serve.
 
 use enclave_agent_runtime::model_turn::{Action, ArgSchema, ModelTurnRequest, PlanInput, ResolvedTarget};
 use enclave_agent_runtime::service::{IfcRequest, IfcResponse};
+use enclave_client_gateway::{ClientGatewayRequest, ClientGatewayResponse};
 use enclave_core::daemon::DaemonId;
 use enclave_core::error::EnclaveResult;
 use enclave_core::ifc_envelope::IfcEnvelopeV1;
@@ -34,6 +47,8 @@ const SAMPLE_ORIGIN: &str = "https://owned.invalid";
 const PROMPT_ATTACHMENT: &str = "$paste_0";
 /// The driver declassifies nothing, so its turn needs no QIF budget.
 const TURN_BUDGET_MB: i64 = 0;
+/// Bound on reaching the installed gateway.
+const GATEWAY_CONNECT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Caller-supplied sample parameters.
 #[derive(Debug, Clone, Default)]
@@ -47,18 +62,24 @@ pub struct RunInput {
     /// Track C: `A3`-reveal the sealed output on the trusted display after
     /// one Touch ID. The plaintext never reaches this driver.
     pub reveal: bool,
+    /// Development fleet only: take the installed route through a
+    /// same-UID client gateway, to rehearse it without an install.
+    pub via_gateway: bool,
 }
 
 /// Run one sample request against the bound model, which must be `class`.
 pub fn model_run(env: &Env, class: ExecutionClass, input: &RunInput) -> EnclaveResult<Value> {
-    if !env.dev {
-        fail!(EPERM, "MODEL_RUN_DEVELOPMENT_ONLY");
-    }
     if input.n == 0 || input.n > MAX_RUN_BYTES {
         fail!(EINVAL, "MODEL_RUN_LENGTH", "1..={MAX_RUN_BYTES}");
     }
     if input.prompt.is_empty() && needs_prompt(class) {
         fail!(EINVAL, "MODEL_RUN_PROMPT_REQUIRED", "{} takes a prompt", class.name());
+    }
+    if !env.dev {
+        return installed_run(env, class, input);
+    }
+    if input.via_gateway {
+        return gateway_run(class, input, same_uid_gateway(env)?);
     }
     // Status is an operator read; generation itself goes only through UID 704.
     let status: RunnerResponse = env.connect(DaemonId::ModelRunner)?.call(&RunnerRequest::Status)?;
@@ -66,17 +87,154 @@ pub fn model_run(env: &Env, class: ExecutionClass, input: &RunInput) -> EnclaveR
     if bound != class.name() {
         fail!(EINVAL, "MODEL_RUN_CLASS_MISMATCH", "bound {bound}, requested {}", class.name());
     }
-    let mut runtime = env.connect(DaemonId::AgentRuntime)?;
-    let (turn_id, prompt) = begin_turn(&mut runtime, &input.prompt)?;
-    let steps = turn_steps(&mut runtime, class, &turn_id, prompt, input);
+    let mut client = env.connect(DaemonId::AgentRuntime)?;
+    let (turn_id, prompt) = Runtime(&mut client).begin(&input.prompt)?;
+    let steps = turn_steps(&mut client, class, &turn_id, prompt, input);
     // Always end the lifetime; a failed step is reported as cancelled.
-    let finished = ifc(&mut runtime, IfcRequest::FinishTurn { turn_id: turn_id.clone(), cancelled: steps.is_err() });
+    let finished = Runtime(&mut client).finish(&turn_id, steps.is_err());
     let (lease, sealed, revealed) = steps?;
     finished?;
     let mut receipt = json!({ "class": class.name(), "route": "uid704-turn", "turn_id": turn_id, "result": render(&sealed) });
     if let Some(lease) = lease { receipt["lease"] = lease; }
     if let Some(revealed) = revealed { receipt["revealed"] = revealed; }
     Ok(receipt)
+}
+
+/// The installed route: the console user through the client gateway.
+fn installed_run(env: &Env, class: ExecutionClass, input: &RunInput) -> EnclaveResult<Value> {
+    if enclave_core::ipc::geteuid() == 0 {
+        fail!(EPERM, "MODEL_RUN_CONSOLE_USER", "run as the console user, without sudo: the gateway admits only that user");
+    }
+    let requirement = enclave_core::codesign::CodeRequirement::gateway();
+    let client = Client::connect_verified_deadline(&gateway_socket(env), enclave_core::daemon::GATEWAY_UID, Some(&requirement), GATEWAY_CONNECT)?;
+    gateway_run(class, input, client)
+}
+
+fn gateway_socket(env: &Env) -> std::path::PathBuf {
+    env.socket_dir.join(enclave_core::daemon::GATEWAY_SOCKET_DIR).join("gateway.sock")
+}
+
+/// A development gateway (`enclave-client-gateway --dev-same-uid`) on the
+/// fleet's sockets: same UID, no code pin.
+fn same_uid_gateway(env: &Env) -> EnclaveResult<Client> {
+    Client::connect_verified_deadline(&gateway_socket(env), enclave_core::ipc::geteuid(), None, GATEWAY_CONNECT)
+}
+
+fn gateway_run(class: ExecutionClass, input: &RunInput, client: Client) -> EnclaveResult<Value> {
+    let mut gateway = Gateway(client);
+    let (turn_id, prompt) = gateway.begin(&input.prompt)?;
+    let steps = gateway_steps(&mut gateway, class, &turn_id, prompt, input);
+    // Always end the lifetime; a failed step is reported as cancelled.
+    let finished = gateway.finish(&turn_id, steps.is_err());
+    let (lease, sealed, revealed) = steps?;
+    finished?;
+    let mut receipt = json!({ "class": class.name(), "route": "gateway-uid704-turn", "turn_id": turn_id, "result": render(&sealed) });
+    if let Some(lease) = lease { receipt["lease"] = lease; }
+    if let Some(revealed) = revealed { receipt["revealed"] = revealed; }
+    Ok(receipt)
+}
+
+/// Lease (optional), generate, reveal (optional) through the gateway, in the
+/// same order and with the same receipts as the development route.
+fn gateway_steps(gateway: &mut Gateway, class: ExecutionClass, turn_id: &str, prompt: Option<String>, input: &RunInput)
+    -> EnclaveResult<Steps>
+{
+    let lease = if input.lease {
+        match gateway.call(&ClientGatewayRequest::BeginSessionLease { turn_id: turn_id.to_owned() })? {
+            ClientGatewayResponse::SessionLeased { d_jcs, factors } => Some(json!({ "action": "A2", "d_jcs": d_jcs, "factors": factors })),
+            _ => fail!(EIO, "MODEL_RUN_LEASE_REPLY"),
+        }
+    } else { None };
+    let sealed = generate(gateway, class, turn_id, prompt, input.n)?;
+    let revealed = if input.reveal {
+        let request = ClientGatewayRequest::RevealTurnHandle { turn_id: turn_id.to_owned(), handle: sealed.handle.clone() };
+        match gateway.call(&request)? {
+            ClientGatewayResponse::Revealed { d_jcs } => Some(json!({ "action": "A3", "display": "helper-secure-sheet", "d_jcs": d_jcs })),
+            _ => fail!(EIO, "MODEL_RUN_REVEAL_REPLY"),
+        }
+    } else { None };
+    Ok((lease, sealed, revealed))
+}
+
+/// The turn operations the driver needs, on either route.
+trait TurnPort {
+    /// Start a turn carrying `turn` and its attachment bytes; returns the
+    /// turn id and the first attachment's heap handle.
+    fn start(&mut self, turn: UserTurnV1, attachments: Vec<(String, serde_bytes::ByteBuf)>) -> EnclaveResult<(String, Option<String>)>;
+    fn model(&mut self, turn_id: &str, request: ModelTurnRequest) -> EnclaveResult<IfcEnvelopeV1>;
+    fn ssm(&mut self, turn_id: &str, handles: Vec<String>, n: u32) -> EnclaveResult<IfcEnvelopeV1>;
+    fn finish(&mut self, turn_id: &str, cancelled: bool) -> EnclaveResult<()>;
+
+    /// Open a turn carrying the prompt (if any) as one attachment.
+    fn begin(&mut self, prompt: &str) -> EnclaveResult<(String, Option<String>)> {
+        let (turn, payloads) = prompt_turn(prompt);
+        self.start(turn, payloads)
+    }
+}
+
+/// The prompt (if any) as one attachment of a turn.
+fn prompt_turn(prompt: &str) -> (UserTurnV1, Vec<(String, serde_bytes::ByteBuf)>) {
+    let bytes = prompt.as_bytes();
+    let (refs, payloads) = if bytes.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        let reference = AttachmentRef {
+            handle: PROMPT_ATTACHMENT.into(), label: Label::ATTACHMENT_DEFAULT,
+            blake3: blake3::hash(bytes).to_hex().to_string(), kind: None,
+        };
+        (vec![reference], vec![(PROMPT_ATTACHMENT.to_owned(), bytes.to_vec().into())])
+    };
+    (UserTurnV1 { directive_short: "model run".into(), attachments: refs }, payloads)
+}
+
+fn sealed_ifc(reply: IfcResponse) -> EnclaveResult<IfcEnvelopeV1> {
+    match reply {
+        IfcResponse::Handle(sealed) => Ok(sealed),
+        _ => fail!(EIO, "MODEL_RUN_GENERATE_REPLY"),
+    }
+}
+
+/// Through the installed client gateway (UID 708).
+struct Gateway(Client);
+
+impl Gateway {
+    fn call(&mut self, request: &ClientGatewayRequest) -> EnclaveResult<ClientGatewayResponse> {
+        self.0.call(request)
+    }
+}
+
+fn sealed_gateway(reply: ClientGatewayResponse) -> EnclaveResult<IfcEnvelopeV1> {
+    match reply {
+        ClientGatewayResponse::Handle(sealed) => Ok(sealed),
+        _ => fail!(EIO, "MODEL_RUN_GENERATE_REPLY"),
+    }
+}
+
+impl TurnPort for Gateway {
+    fn start(&mut self, turn: UserTurnV1, attachments: Vec<(String, serde_bytes::ByteBuf)>) -> EnclaveResult<(String, Option<String>)> {
+        // A runtime-owned holder: no capability or holder secret reaches the caller.
+        let request = ClientGatewayRequest::SubmitExecutableTurn { turn, attachments, tools: Vec::new(), budget_mb: TURN_BUDGET_MB };
+        let ClientGatewayResponse::Plan { turn_id, context, .. } = self.call(&request)? else {
+            fail!(EIO, "MODEL_RUN_TURN_REPLY");
+        };
+        Ok((turn_id, context.attachment_stubs.into_iter().next()))
+    }
+    fn model(&mut self, turn_id: &str, request: ModelTurnRequest) -> EnclaveResult<IfcEnvelopeV1> {
+        sealed_gateway(self.call(&ClientGatewayRequest::ModelGenerateTurn { turn_id: turn_id.to_owned(), request })?)
+    }
+    fn ssm(&mut self, turn_id: &str, handles: Vec<String>, n: u32) -> EnclaveResult<IfcEnvelopeV1> {
+        match self.call(&ClientGatewayRequest::SsmIngestTurnHandles { turn_id: turn_id.to_owned(), handles })? {
+            ClientGatewayResponse::SsmIngested => {}
+            _ => fail!(EIO, "MODEL_RUN_INGEST_REPLY"),
+        }
+        sealed_gateway(self.call(&ClientGatewayRequest::SsmGenerateTurn { turn_id: turn_id.to_owned(), n })?)
+    }
+    fn finish(&mut self, turn_id: &str, cancelled: bool) -> EnclaveResult<()> {
+        match self.call(&ClientGatewayRequest::FinishTurn { turn_id: turn_id.to_owned(), cancelled })? {
+            ClientGatewayResponse::Finished { .. } => Ok(()),
+            _ => fail!(EIO, "MODEL_RUN_FINISH_REPLY"),
+        }
+    }
 }
 
 /// Lease (optional), generate, reveal (optional), all inside one turn.
@@ -91,7 +249,7 @@ fn turn_steps(client: &mut Client, class: ExecutionClass, turn_id: &str, prompt:
             _ => fail!(EIO, "MODEL_RUN_LEASE_REPLY"),
         }
     } else { None };
-    let sealed = generate(client, class, turn_id, prompt, input.n)?;
+    let sealed = generate(&mut Runtime(client), class, turn_id, prompt, input.n)?;
     let revealed = if input.reveal {
         let request = IfcRequest::RevealTurnHandle { turn_id: turn_id.to_owned(), handle: sealed.handle.clone() };
         match ifc(client, request)? {
@@ -100,6 +258,29 @@ fn turn_steps(client: &mut Client, class: ExecutionClass, turn_id: &str, prompt:
         }
     } else { None };
     Ok((lease, sealed, revealed))
+}
+
+/// Directly to UID 704 (development fleet).
+struct Runtime<'a>(&'a mut Client);
+
+impl TurnPort for Runtime<'_> {
+    fn start(&mut self, turn: UserTurnV1, attachments: Vec<(String, serde_bytes::ByteBuf)>) -> EnclaveResult<(String, Option<String>)> {
+        let request = IfcRequest::BeginTurn { turn, attachments, tools: Vec::new(), holder_pk: None, budget_mb: TURN_BUDGET_MB };
+        let IfcResponse::TurnPlan { turn_id, context, .. } = ifc(self.0, request)? else {
+            fail!(EIO, "MODEL_RUN_TURN_REPLY");
+        };
+        Ok((turn_id, context.attachment_stubs.into_iter().next()))
+    }
+    fn model(&mut self, turn_id: &str, request: ModelTurnRequest) -> EnclaveResult<IfcEnvelopeV1> {
+        sealed_ifc(ifc(self.0, IfcRequest::ModelGenerateTurn { turn_id: turn_id.to_owned(), request })?)
+    }
+    fn ssm(&mut self, turn_id: &str, handles: Vec<String>, n: u32) -> EnclaveResult<IfcEnvelopeV1> {
+        ifc(self.0, IfcRequest::SsmIngestTurnHandles { turn_id: turn_id.to_owned(), handles })?;
+        sealed_ifc(ifc(self.0, IfcRequest::SsmGenerateTurn { turn_id: turn_id.to_owned(), n })?)
+    }
+    fn finish(&mut self, turn_id: &str, cancelled: bool) -> EnclaveResult<()> {
+        ifc(self.0, IfcRequest::FinishTurn { turn_id: turn_id.to_owned(), cancelled }).map(|_| ())
+    }
 }
 
 /// Classes whose sample request reads the prompt.
@@ -111,55 +292,24 @@ fn ifc(client: &mut Client, request: IfcRequest) -> EnclaveResult<IfcResponse> {
     client.call(&request)
 }
 
-/// Open a turn carrying the prompt (if any) as one attachment; returns the
-/// turn id and the prompt's heap handle.
-fn begin_turn(client: &mut Client, prompt: &str) -> EnclaveResult<(String, Option<String>)> {
-    let bytes = prompt.as_bytes();
-    let (refs, payloads) = if bytes.is_empty() {
-        (Vec::new(), Vec::new())
-    } else {
-        let reference = AttachmentRef {
-            handle: PROMPT_ATTACHMENT.into(), label: Label::ATTACHMENT_DEFAULT,
-            blake3: blake3::hash(bytes).to_hex().to_string(), kind: None,
-        };
-        (vec![reference], vec![(PROMPT_ATTACHMENT.to_owned(), bytes.to_vec().into())])
-    };
-    let turn = UserTurnV1 { directive_short: "development model run".into(), attachments: refs };
-    let request = IfcRequest::BeginTurn { turn, attachments: payloads, tools: Vec::new(), holder_pk: None, budget_mb: TURN_BUDGET_MB };
-    let IfcResponse::TurnPlan { turn_id, context, .. } = ifc(client, request)? else {
-        fail!(EIO, "MODEL_RUN_TURN_REPLY");
-    };
-    Ok((turn_id, context.attachment_stubs.into_iter().next()))
-}
-
 /// One turn-scoped generation for `class`, sealed by UID 704.
-fn generate(client: &mut Client, class: ExecutionClass, turn_id: &str, prompt: Option<String>, n: u32)
+fn generate(port: &mut impl TurnPort, class: ExecutionClass, turn_id: &str, prompt: Option<String>, n: u32)
     -> EnclaveResult<IfcEnvelopeV1>
 {
-    let turn_id = turn_id.to_owned();
-    let model = |request| IfcRequest::ModelGenerateTurn { turn_id: turn_id.clone(), request };
     let required = |prompt: Option<String>| prompt.ok_or_else(|| err!(EINVAL, "MODEL_RUN_PROMPT_REQUIRED"));
-    let reply = match class {
+    match class {
         // A prompt goes to whatever is bound: a real checkpoint (SmolLM2,
         // LLaDA) reads it; byte-level reference engines refuse a non-empty
         // one, so callers of those send none.
-        ExecutionClass::ArCausal | ExecutionClass::DiscreteDiffusion => ifc(client, model(ModelTurnRequest::Structured {
+        ExecutionClass::ArCausal | ExecutionClass::DiscreteDiffusion => port.model(turn_id, ModelTurnRequest::Structured {
             schema: sample_schema(), len: n, prompt,
-        }))?,
-        ExecutionClass::RecurrentSsmTtt => {
-            let handles = vec![required(prompt)?];
-            ifc(client, IfcRequest::SsmIngestTurnHandles { turn_id: turn_id.clone(), handles })?;
-            ifc(client, IfcRequest::SsmGenerateTurn { turn_id: turn_id.clone(), n })?
-        }
+        }),
+        ExecutionClass::RecurrentSsmTtt => port.ssm(turn_id, vec![required(prompt)?], n),
         ExecutionClass::SpeculativeOrRecurrentDepth => {
-            ifc(client, model(ModelTurnRequest::Think { prompt: required(prompt)?, n, k: DRAFT_WIDTH }))?
+            port.model(turn_id, ModelTurnRequest::Think { prompt: required(prompt)?, n, k: DRAFT_WIDTH })
         }
-        ExecutionClass::JepaEbmWorldPlanner => ifc(client, model(ModelTurnRequest::Plan(sample_plan())))?,
+        ExecutionClass::JepaEbmWorldPlanner => port.model(turn_id, ModelTurnRequest::Plan(sample_plan())),
         other => fail!(ENOSYS, "MODEL_RUN_CLASS_UNSUPPORTED", "{} is outside the L1 alpha", other.name()),
-    };
-    match reply {
-        IfcResponse::Handle(sealed) => Ok(sealed),
-        _ => fail!(EIO, "MODEL_RUN_GENERATE_REPLY"),
     }
 }
 
@@ -261,13 +411,40 @@ mod tests {
         assert!(ModelTurnRequest::Plan(plan).validate().is_ok());
     }
 
+    /// B8.4: the installed route offers the turn's lease and reveal through
+    /// the gateway, and still reaches no other socket.
     #[test]
-    fn production_environment_is_refused_before_any_connection() {
-        let mut env = Env::dev(std::path::Path::new("/nonexistent-state"), enclave_core::profile::Profile::L1);
+    fn installed_lease_and_reveal_go_to_the_gateway_socket_only() {
+        let dir = std::env::temp_dir().join(format!("model-run-{:x}", enclave_core::rng::u64()));
+        let mut env = Env::dev(&dir, enclave_core::profile::Profile::L2);
+        env.dev = false;
+        for input in [RunInput { prompt: "x".into(), n: 8, lease: true, ..Default::default() },
+                      RunInput { prompt: "x".into(), n: 8, reveal: true, ..Default::default() }] {
+            let error = model_run(&env, ExecutionClass::ArCausal, &input).unwrap_err();
+            assert!(error.is("IPC_CONNECT") || error.is("MODEL_RUN_CONSOLE_USER"), "{error}");
+        }
+    }
+
+    #[test]
+    fn installed_runs_go_to_the_gateway_socket_only() {
+        let dir = std::env::temp_dir().join(format!("model-run-{:x}", enclave_core::rng::u64()));
+        let mut env = Env::dev(&dir, enclave_core::profile::Profile::L2);
         env.dev = false;
         let input = RunInput { prompt: "x".into(), n: 8, ..Default::default() };
+        // No gateway socket: the connect to <socket_dir>/gateway/gateway.sock fails,
+        // and nothing reaches the runner or runtime sockets.
         let error = model_run(&env, ExecutionClass::ArCausal, &input).unwrap_err();
-        assert!(error.is("MODEL_RUN_DEVELOPMENT_ONLY"));
+        assert!(!error.is("MODEL_RUN_UNBOUND"), "{error}");
+    }
+
+    #[test]
+    fn the_installed_route_starts_a_runtime_owned_turn_with_the_prompt_attached() {
+        let (turn, payloads) = prompt_turn("hello");
+        assert_eq!(turn.attachments.len(), 1);
+        assert_eq!(turn.attachments[0].blake3, blake3::hash(b"hello").to_hex().to_string());
+        assert_eq!(payloads[0].0, PROMPT_ATTACHMENT);
+        let (turn, payloads) = prompt_turn("");
+        assert!(turn.attachments.is_empty() && payloads.is_empty());
     }
 
     #[test]

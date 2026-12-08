@@ -219,7 +219,7 @@ fn ceremony_a1_l1_l2_l3_and_sep_dpop() {
     let i1 = make_intent(
         Profile::L1,
         ActionClass::A1,
-        "depot://postgres/query",
+        "mcp://postgres/query",
         "dev-billing",
         1,
     );
@@ -233,7 +233,7 @@ fn ceremony_a1_l1_l2_l3_and_sep_dpop() {
     let i2 = make_intent(
         Profile::L2,
         ActionClass::A1,
-        "depot://postgres/query",
+        "mcp://postgres/query",
         "dev-billing",
         1,
     );
@@ -247,7 +247,7 @@ fn ceremony_a1_l1_l2_l3_and_sep_dpop() {
     let i3 = make_intent(
         Profile::L3,
         ActionClass::A1,
-        "depot://postgres/query",
+        "mcp://postgres/query",
         "dev-billing",
         1,
     );
@@ -311,7 +311,7 @@ fn ceremony_a2_lease_table_hit_and_revocation() {
     let intent = make_intent(
         Profile::L2,
         ActionClass::A2,
-        "depot://postgres/schema",
+        "mcp://postgres/schema",
         "dev-billing",
         1,
     );
@@ -387,7 +387,7 @@ fn ceremony_l1_a4_oidc_step_up() {
     let intent = make_intent(
         Profile::L1,
         ActionClass::A4,
-        "depot://analytics/export_csv",
+        "mcp://analytics/export_csv",
         "dev-billing",
         100,
     );
@@ -455,7 +455,7 @@ fn ceremony_org_root_mutation_and_k_of_n_quorum() {
     let mut engine = CeremonyEngine::new(Profile::L2);
 
     // TUF root tool => mutates org root
-    let intent = make_intent(Profile::L2, ActionClass::A4, "depot://tuf/publish", "tuf", 1);
+    let intent = make_intent(Profile::L2, ActionClass::A4, "mcp://tuf/publish", "tuf", 1);
     assert!(intent.is_org_root_mutation());
     assert!(intent.required_factors.contains(&Factor::KofnEd25519Quorum));
 
@@ -557,7 +557,7 @@ fn ceremony_l3_a3_and_a4_chained_with_egress_gate() {
     let intent = make_intent(
         Profile::L3,
         ActionClass::A3,
-        "depot://postgres/query",
+        "mcp://postgres/query",
         "dev-billing",
         1,
     );
@@ -605,7 +605,7 @@ fn higher_profile_a4_keeps_baseline_idp_factor_and_requires_genuine_valid_token(
         for condition in ["valid", "missing-verifier", "missing-token", "stale", "wrong-signer"] {
             let clock = TestClock::at(NOW);
             let mut engine = CeremonyEngine::new(profile);
-            let intent = make_intent(profile, ActionClass::A4, "depot://analytics/export_csv", "dev-billing", 1);
+            let intent = make_intent(profile, ActionClass::A4, "mcp://analytics/export_csv", "dev-billing", 1);
             let idp = TestIdp::default();
             let verifier = idp.verifier();
             let wrong_idp = TestIdp::default();

@@ -50,10 +50,7 @@ fn wipe_value(value: &mut Value) {
 impl PrivateArguments {
     fn parse(bytes: &[u8]) -> EnclaveResult<Self> {
         let json = serde_json::from_slice(bytes).map_err(|_| err!(EINVAL, "TOOL_ARGUMENT_JSON"))?;
-        Ok(Self {
-            json,
-            canonical: Zeroizing::new(Vec::with_capacity(256)),
-        })
+        Ok(Self { json, canonical: Zeroizing::new(Vec::with_capacity(256)) })
     }
 
     fn validate(&mut self, original: &[u8]) -> EnclaveResult<()> {
@@ -112,15 +109,10 @@ fn observe_wiped(kind: &'static str, pointer: *const u8, initialized_bytes: usiz
     // SAFETY: every caller retains the original allocation and passes its former
     // initialized length after Zeroize, before replacing/dropping that allocation.
     let all_zero = unsafe { std::slice::from_raw_parts(pointer, initialized_bytes) }
-        .iter()
-        .all(|byte| *byte == 0);
-    OBSERVATIONS.with(|observations| {
-        observations.borrow_mut().push(WipedObservation {
-            kind,
-            initialized_bytes,
-            all_zero,
-        })
-    });
+        .iter().all(|byte| *byte == 0);
+    OBSERVATIONS.with(|observations| observations.borrow_mut().push(
+        WipedObservation { kind, initialized_bytes, all_zero }
+    ));
 }
 
 #[cfg(test)]
@@ -133,12 +125,8 @@ mod tests {
 
     fn assert_wiped(values: &[WipedObservation], kind: &str, minimum_bytes: usize) {
         assert!(values.iter().all(|value| value.all_zero), "{values:?}");
-        assert!(
-            values
-                .iter()
-                .any(|value| value.kind == kind && value.initialized_bytes >= minimum_bytes),
-            "{values:?}"
-        );
+        assert!(values.iter().any(|value|
+            value.kind == kind && value.initialized_bytes >= minimum_bytes), "{values:?}");
     }
 
     #[test]
@@ -150,40 +138,28 @@ mod tests {
         assert_wiped(&values, "key", "private-key".len());
         assert_wiped(&values, "string", "private-value".len());
         assert_wiped(&values, "canonical", bytes.len());
-        assert_eq!(
-            bytes,
-            br#"{"private-key":{"nested-key":["private-value",true,null,42]}}"#
-        );
+        assert_eq!(bytes, br#"{"private-key":{"nested-key":["private-value",true,null,42]}}"#);
     }
 
     #[test]
     fn artifact_arguments_noncanonical_refusal_wipes_actual_validation_owners() {
         observations();
         let bytes = br#"{ "private-key" : "private-value" }"#;
-        assert!(validate_private_arguments(bytes)
-            .unwrap_err()
-            .is("TOOL_ARGUMENT_CANONICAL"));
+        assert!(validate_private_arguments(bytes).unwrap_err().is("TOOL_ARGUMENT_CANONICAL"));
         let values = observations();
         assert_wiped(&values, "key", "private-key".len());
         assert_wiped(&values, "string", "private-value".len());
-        assert_wiped(
-            &values,
-            "canonical",
-            br#"{"private-key":"private-value"}"#.len(),
-        );
+        assert_wiped(&values, "canonical", br#"{"private-key":"private-value"}"#.len());
     }
 
     #[test]
     fn artifact_arguments_nonobject_refusal_wipes_strings_without_canonicalizing() {
         observations();
         assert!(validate_private_arguments(br#"["private-value"]"#)
-            .unwrap_err()
-            .is("TOOL_ARGUMENT_CANONICAL"));
+            .unwrap_err().is("TOOL_ARGUMENT_CANONICAL"));
         let values = observations();
         assert_wiped(&values, "string", "private-value".len());
-        assert!(values
-            .iter()
-            .filter(|value| value.kind == "canonical")
+        assert!(values.iter().filter(|value| value.kind == "canonical")
             .all(|value| value.initialized_bytes == 0));
     }
 
@@ -191,9 +167,7 @@ mod tests {
     fn artifact_arguments_jcs_error_wipes_retained_partial_private_prefix() {
         observations();
         let bytes = br#"{"a":"private-prefix","z":9007199254740993}"#;
-        assert!(validate_private_arguments(bytes)
-            .unwrap_err()
-            .is("JCS_INTEGER_OUT_OF_RANGE"));
+        assert!(validate_private_arguments(bytes).unwrap_err().is("JCS_INTEGER_OUT_OF_RANGE"));
         let values = observations();
         assert_wiped(&values, "key", 1);
         assert_wiped(&values, "string", "private-prefix".len());
@@ -218,22 +192,17 @@ mod tests {
         let later = observations();
         assert_eq!(later.len(), 2);
         assert!(later.iter().all(|value| value.kind == "canonical"
-            && value.initialized_bytes == 0
-            && value.all_zero));
+            && value.initialized_bytes == 0 && value.all_zero));
     }
 
     #[test]
     fn artifact_arguments_preserve_json_shape_and_numeric_refusals() {
         observations();
         for bytes in [b"{".as_slice(), b"not-json", b"{\"x\":NaN}"] {
-            assert!(validate_private_arguments(bytes)
-                .unwrap_err()
-                .is("TOOL_ARGUMENT_JSON"));
+            assert!(validate_private_arguments(bytes).unwrap_err().is("TOOL_ARGUMENT_JSON"));
         }
         for bytes in [b"null".as_slice(), b"true", b"42", b"{} "] {
-            assert!(validate_private_arguments(bytes)
-                .unwrap_err()
-                .is("TOOL_ARGUMENT_CANONICAL"));
+            assert!(validate_private_arguments(bytes).unwrap_err().is("TOOL_ARGUMENT_CANONICAL"));
         }
         for bytes in [
             br#"{"escaped":"a\nb","float":4.5,"unicode":"x"}"#.as_slice(),

@@ -14,6 +14,13 @@
 //!    `getAssertion(UP=1[, UV=1 in L3])` + encrypted `hmac-secret` for the tier
 //!    PRF; full assertion verification; `t_complete - t_start <= 10 s`.
 //! 5. `L3` — the synchronous ZK egress gate must also pass.
+//!
+//! An `A4` signs in first (OIDC step-up), within [`OIDC_STEP_UP_BUDGET_NS`] of
+//! the request. The chained window (`t_start`, the 10 s budget, the YubiKey
+//! challenge) opens only after the sign-in returns, so typing at an IdP never
+//! eats into the Touch ID → YubiKey chain. The step-up stays bound to this
+//! exact intent, nonce and request start, and must be consumed within that
+//! chained window (`BoundOidcStepUp::verify_once`).
 //! 6. Output a single-use [`CeremonyGrant`] bound to `d_JCS`.
 
 use std::collections::{BTreeSet, VecDeque};
@@ -38,8 +45,11 @@ use crate::lease::LeaseTable;
 use crate::oidc::OidcVerifier;
 use enclave_crypto::multisig::{QuorumPolicy, QuorumSignature};
 
-/// Ceremony hard budget.
+/// Ceremony hard budget: the chained Touch ID → YubiKey window.
 pub const CEREMONY_BUDGET_NS: u64 = 10_000_000_000;
+/// `A4` sign-in (OIDC step-up) budget, from the request to the returned
+/// token, before the chained window opens (L2 beta P2 decision, 2026-11-20).
+pub const OIDC_STEP_UP_BUDGET_NS: u64 = 60_000_000_000;
 /// Prompts allowed per window.
 pub const MAX_PROMPTS_PER_WINDOW: usize = 3;
 /// Window length.
@@ -329,25 +339,33 @@ impl CeremonyEngine {
         let need = required_factors(self.profile, intent.action_class, org_root);
         let d_jcs = intent.d_jcs()?;
         let now_ns = clock.now_ns();
-        let t_start = hw.ceremony_start_ns.unwrap_or(now_ns);
-        if now_ns < t_start {
+        let request_start = hw.ceremony_start_ns.unwrap_or(now_ns);
+        if now_ns < request_start {
             fail!(EACCES, "CEREMONY_START_INVALID");
         }
+        let signs_in = need.contains(&Factor::OidcStepUp)
+            && hw.oidc_step_up.is_none() && hw.oidc_provider.is_some();
+        let first_budget = if signs_in { OIDC_STEP_UP_BUDGET_NS } else { CEREMONY_BUDGET_NS };
         if intent.action_class >= ActionClass::A3
-            && now_ns.saturating_sub(t_start) >= CEREMONY_BUDGET_NS
+            && now_ns.saturating_sub(request_start) >= first_budget
         {
             fail!(ETIMEDOUT, "CEREMONY_BUDGET_EXCEEDED");
         }
-        if need.contains(&Factor::OidcStepUp) && hw.oidc_step_up.is_none() {
+        let mut t_start = request_start;
+        if signs_in {
             if let Some(provider) = hw.oidc_provider.as_mut() {
-                let deadline = t_start.checked_add(CEREMONY_BUDGET_NS)
-                    .ok_or_else(|| err!(ETIMEDOUT, "CEREMONY_BUDGET_EXCEEDED"))?;
+                let deadline = request_start.checked_add(OIDC_STEP_UP_BUDGET_NS)
+                    .ok_or_else(|| err!(ETIMEDOUT, "OIDC_STEP_UP_DEADLINE"))?;
                 let local_cancelled = std::sync::atomic::AtomicBool::new(hw.is_yanked);
                 let cancelled = hw.pin_cancelled.unwrap_or(&local_cancelled);
-                hw.oidc_step_up = Some(provider.acquire(intent, t_start, deadline, cancelled)?);
-                if clock.now_ns().saturating_sub(t_start) >= CEREMONY_BUDGET_NS {
-                    fail!(ETIMEDOUT, "CEREMONY_BUDGET_EXCEEDED");
+                hw.oidc_step_up = Some(provider.acquire(intent, request_start, deadline, cancelled)?);
+                let signed_in = clock.now_ns();
+                if signed_in >= deadline {
+                    fail!(ETIMEDOUT, "OIDC_STEP_UP_DEADLINE");
                 }
+                // The chained Touch ID → YubiKey window opens now, with its
+                // own full budget; t_start enters the YubiKey challenge.
+                t_start = signed_in;
             }
         }
         let mut proven = BTreeSet::from([Factor::SepWorkloadKey]);

@@ -47,7 +47,7 @@ fn target(profile: Profile) -> DeploymentTarget {
 fn paths(profile: Profile) -> Vec<String> {
     let mut files = vec!["codesign-pins.json".into()];
     for executable in [
-        "depot-enclave",
+        "mcp-enclave",
         "enclave-model-runnerd",
         "enclave-swarm-syncd",
         "enclave-apfs-broker",
@@ -116,6 +116,10 @@ fn paths(profile: Profile) -> Vec<String> {
         "enclave-policy.cedar.v1.json",
         "vk_manifest.json",
         "enclave-distribution-v1.json",
+        "enclave-calib-eval-v1.jsonl",
+        "enclave-rollup-trust-v1.json",
+        "fido-mds-allowlist.json",
+        "custody-envelope-policy-v1.json",
     ] {
         files.push(format!("tuf/repo/{path}"));
     }

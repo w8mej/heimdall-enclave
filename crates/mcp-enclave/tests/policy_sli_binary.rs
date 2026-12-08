@@ -22,7 +22,7 @@ use enclave_core::daemon::DaemonId;
 use enclave_core::error::EnclaveResult;
 use enclave_core::ipc::{from_cbor, peer_credentials, read_frame, to_cbor, write_frame, Reply};
 use enclave_core::profile::Profile;
-use depot_enclave::ctl::{Env, PolicySliExport};
+use mcp_enclave::ctl::{Env, PolicySliExport};
 
 const IO_DEADLINE: Duration = Duration::from_secs(5);
 const CHILD_DEADLINE: Duration = Duration::from_secs(15);
@@ -132,7 +132,7 @@ fn invoke_binary(
         write_frame(&mut stream, &to_cbor(&reply).unwrap()).unwrap();
         peer.pid
     });
-    let mut command = Command::new(env!("CARGO_BIN_EXE_depot-enclave"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mcp-enclave"));
     command.args(["--dev", "--state-dir"]).arg(&directory.0)
         .args(["--profile", "L2", "--json", "ifc", "policy-sli"]);
     if jsonl { command.arg("--jsonl"); }

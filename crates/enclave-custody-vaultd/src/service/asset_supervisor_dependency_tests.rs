@@ -276,11 +276,23 @@ fn actual_ipc_final_preflight_refuses_stale_pending_reply_and_positive_control_s
                 enclave_core::ipc::Reply::Ok(VaultResponse::AssetEnrollmentPending { .. })
             ));
         } else {
+            // A refused release never delivers the pending reply. Since
+            // 79f9c937 the IPC layer sends the refusal's reason instead of
+            // closing silently: exactly one Err frame, then EOF.
             use std::io::Read;
+            let frame = enclave_core::ipc::read_frame(&mut client).unwrap();
+            match enclave_core::ipc::from_cbor::<enclave_core::ipc::Reply<VaultResponse>>(&frame)
+                .unwrap()
+            {
+                enclave_core::ipc::Reply::Err(e) => assert!(e.is("TEST_SUPERVISOR_REFUSED"), "{e}"),
+                enclave_core::ipc::Reply::Ok(_) => {
+                    panic!("stale preflight delivered the pending reply")
+                }
+            }
             assert_eq!(
                 client.read(&mut [0u8; 1]).unwrap(),
                 0,
-                "stale preflight must emit zero reply bytes"
+                "nothing after the refusal"
             );
         }
         drop(client);

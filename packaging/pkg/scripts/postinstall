@@ -8,7 +8,7 @@ echo "postinstall: Executing depot Enclave bootstrap..."
 # transfer a trust-anchor directory to the daemon it constrains.
 PROFILE=L2
 # Build-pkg renders this fixed closed-set profile; installer environment cannot override it.
-CLI=/opt/enterprise/enclave/bin/depot-enclave
+CLI=/opt/enterprise/enclave/bin/mcp-enclave
 [ -x "$CLI" ] || { echo "postinstall: real CLI missing"; exit 20; }
 # No checkout-dependent bootstrap or reduced standalone path.
 "$CLI" deploy install --profile "$PROFILE"

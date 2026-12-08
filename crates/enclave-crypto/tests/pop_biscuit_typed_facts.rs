@@ -15,7 +15,7 @@ use enclave_crypto::pop_biscuit::{
 use rand_core::OsRng;
 
 const NOW_MS: u64 = 1_793_884_860_000;
-const TOOL: &str = "depot://postgres/select_bounded";
+const TOOL: &str = "mcp://postgres/select_bounded";
 const NS: &str = "dev-billing";
 
 struct Fx {

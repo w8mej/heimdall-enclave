@@ -18,8 +18,8 @@ pub enum OriginKind {
     UserDirective,
     /// A `T3` attachment.
     UserAttachment,
-    /// An depot tool return (always `T3`).
-    depotToolOutput,
+    /// An MCP tool return (always `T3`).
+    McpToolOutput,
     /// Signed TUF/Cedar material (`T0`).
     SignedPolicy,
     /// Output of a deterministic enclave sanitizer (`T2`).
@@ -32,9 +32,9 @@ pub enum OriginKind {
 pub struct Origin {
     /// Kind.
     pub kind: OriginKind,
-    /// Pinned `blake3(JCS(tools/list))` of the producing depot server.
+    /// Pinned `blake3(JCS(tools/list))` of the producing MCP server.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub depot_tools_list_blake3: Option<String>,
+    pub mcp_tools_list_blake3: Option<String>,
     /// Producing tool.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub tool_name: Option<String>,
@@ -173,7 +173,7 @@ impl IfcEnvelopeV1 {
         }
         if matches!(
             self.origin.kind,
-            OriginKind::depotToolOutput | OriginKind::UserAttachment
+            OriginKind::McpToolOutput | OriginKind::UserAttachment
         ) && self.label.t != Taint::T3
         {
             fail!(
@@ -204,7 +204,7 @@ impl IfcEnvelopeV1 {
                 fail!(EINVAL, "BAD_DIGEST");
             }
         }
-        if let Some(t) = &self.origin.depot_tools_list_blake3 {
+        if let Some(t) = &self.origin.mcp_tools_list_blake3 {
             if !is_hex(t, 64) {
                 fail!(EINVAL, "BAD_TOOLS_LIST_DIGEST");
             }

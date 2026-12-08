@@ -48,6 +48,7 @@ impl ScopedServer {
                     max_per_uid: 4,
                     inflight_bytes: 256 * 1024,
                     frame_deadline: Duration::from_secs(2),
+                    held_peer_uid: None,
                 },
                 Arc::new(ipc::ServeStats::default()),
                 Arc::new(handler),
@@ -92,9 +93,11 @@ impl MockCas {
             ohttp_key_config: None,
             calibration_corpus_digest: "11".repeat(32),
             vk_digest: "22".repeat(32),
-            depot_lock_digest: blake3::hash(&std::fs::read(fixture.dir.path().join("lock.json")).unwrap()).to_hex().to_string(),
+            mcp_lock_digest: blake3::hash(&std::fs::read(fixture.dir.path().join("lock.json")).unwrap()).to_hex().to_string(),
             fido_mds_allowlist_digest: "33".repeat(32),
             codesign_pins: None,
+        l2_namespace_access: Default::default(),
+    
         }.to_json_bytes().unwrap();
         let host_fetches = Arc::new(AtomicUsize::new(0));
         let seen = host_fetches.clone();
@@ -241,7 +244,7 @@ impl Fixture {
         ])
         .unwrap();
         args.extra = [
-            ("depot-lock-file", root.join("lock.json")),
+            ("mcp-lock-file", root.join("lock.json")),
             ("policy-key-file", root.join("issuer")),
             ("tool-artifact-manifest", root.join("manifest.json")),
             ("tool-build-key-file", root.join("build-public")),
@@ -309,7 +312,7 @@ fn begin_request(tools: bool) -> IfcRequest {
         attachments: vec![],
         tools: if tools {
             vec![enclave_agent_runtime::turn::ToolSignature {
-                name: "depot://fixture/read".into(),
+                name: "mcp://fixture/read".into(),
                 description: String::new(),
                 params: vec![],
             }]

@@ -4,7 +4,13 @@
   "generation_note": "Actual pinned evaluation completed before this source commit; committed source hashes below equal evaluated bytes. No claim that uncommitted inputs are transferred to native jobs.",
   "command": {
     "cwd": "proofs/lean4",
-    "argv": ["lake", "env", "lean", "--run", "ContextVectors.lean"],
+    "argv": [
+      "lake",
+      "env",
+      "lean",
+      "--run",
+      "ContextVectors.lean"
+    ],
     "exit_code": 0
   },
   "compiler": "Lean4.14.0 Linux aarch64; imported ContextDagProvenance compiled by full pinned kernel gate",

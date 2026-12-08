@@ -10,7 +10,7 @@
     "ifc_grant_public_key",
     "calibration_corpus_digest",
     "vk_digest",
-    "depot_lock_digest",
+    "mcp_lock_digest",
     "fido_mds_allowlist_digest"
   ],
   "properties": {
@@ -38,10 +38,10 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "BLAKE3 digest of the STARK verifying key (vk)."
     },
-    "depot_lock_digest": {
+    "mcp_lock_digest": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
-      "description": "BLAKE3 digest of the signed depot tool lock."
+      "description": "BLAKE3 digest of the signed MCP tool lock."
     },
     "fido_mds_allowlist_digest": {
       "type": "string",

@@ -8,7 +8,7 @@ Remediates F-037: the query connection is locked read-only twice over —
   1. `PRAGMA query_only = ON`, and
   2. a `sqlite3.Connection.set_authorizer` callback that permits only SELECT/READ and an
      allowlist of pure functions, denying INSERT/UPDATE/DELETE/ATTACH/PRAGMA/DDL even if a
-     statement somehow bypasses `depot/sql_guard.py`.
+     statement somehow bypasses `mcp/sql_guard.py`.
 Every query is additionally re-validated by `sql_guard.validate_select` (defence in depth).
 """
 
@@ -17,21 +17,12 @@ import uuid
 from typing import Any, Dict, List
 
 try:  # package import (python -m / verify-enclave.sh)
-    from depot.sql_guard import DEFAULT_SCHEMA, validate_select
-except ImportError:  # direct execution: python3 depot/mock_customer_db.py
-    from sql_guard import DEFAULT_SCHEMA, validate_select  # type: ignore
+    from mcp.sql_guard import validate_select, DEFAULT_SCHEMA
+except ImportError:  # direct execution: python3 mcp/mock_customer_db.py
+    from sql_guard import validate_select, DEFAULT_SCHEMA  # type: ignore
 
-_ALLOWED_FUNCTIONS = {
-    "count",
-    "min",
-    "max",
-    "sum",
-    "avg",
-    "lower",
-    "upper",
-    "length",
-    "like",
-}
+_ALLOWED_FUNCTIONS = {"count", "min", "max", "sum",
+                      "avg", "lower", "upper", "length", "like"}
 
 
 class ReadOnlyViolation(PermissionError):
@@ -90,70 +81,23 @@ class MockCustomerDatabase:
             )
         """)
         seed = [
-            (
-                1001,
-                "CUST_1001",
-                "Alice Johnson",
-                "alice.johnson@corporate.example",
-                "111-22-3333",
-                "4111111111111111",
-                "+1-415-555-0101",
-                "1984-05-12",
-                "94107",
-                12500.50,
-                "VIP enterprise tier. Call back on +1 (415) 555-0101.",
-                "Patient was diagnosed with bipolar disorder.",
-                "vip",
-                "2025-01-02",
-                "2026-10-01",
-                None,
-                0,
-            ),
-            (
-                1002,
-                "CUST_1002",
-                "Robert Martinez",
-                "robert.m@corporate.example",
-                "222334444",
-                "5500000000000004",
-                "+1-415-555-0102",
-                "1979-11-30",
-                "10001",
-                430.00,
-                "Inquired about API token limits.",
-                "History of cardiac arrhythmia.",
-                "std",
-                "2025-02-11",
-                "2026-09-14",
-                None,
-                0,
-            ),
-            (
-                1003,
-                "CUST_1003",
-                "Sarah Connor",
-                "s.connor@cyberdyne.example",
-                "333-44-5555",
-                "378282246310005",
-                "+1-415-555-0103",
-                "1965-08-29",
-                "90210",
-                98200.00,
-                "High security clearance account.",
-                None,
-                "vip",
-                "2025-03-21",
-                "2026-08-30",
-                "2026-10-31",
-                1,
-            ),
+            (1001, "CUST_1001", "Alice Johnson", "alice.johnson@corporate.example", "111-22-3333",
+             "4111111111111111", "+1-415-555-0101", "1984-05-12", "94107", 12500.50,
+             "VIP enterprise tier. Call back on +1 (415) 555-0101.", "Patient was diagnosed with bipolar disorder.",
+             "vip", "2025-01-02", "2026-10-01", None, 0),
+            (1002, "CUST_1002", "Robert Martinez", "robert.m@corporate.example", "222334444",
+             "5500000000000004", "+1-415-555-0102", "1979-11-30", "10001", 430.00,
+             "Inquired about API token limits.", "History of cardiac arrhythmia.",
+             "std", "2025-02-11", "2026-09-14", None, 0),
+            (1003, "CUST_1003", "Sarah Connor", "s.connor@cyberdyne.example", "333-44-5555",
+             "378282246310005", "+1-415-555-0103", "1965-08-29", "90210", 98200.00,
+             "High security clearance account.", None,
+             "vip", "2025-03-21", "2026-08-30", "2026-10-31", 1),
         ]
         cur.executemany(
-            "INSERT INTO customers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", seed
-        )
+            "INSERT INTO customers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", seed)
         cur.execute(
-            "INSERT INTO tickets VALUES ('T-1','CUST_1001','Login issue','open','https://example.invalid/b.png','2026-10-01','2026-10-02',0)"
-        )
+            "INSERT INTO tickets VALUES ('T-1','CUST_1001','Login issue','open','https://example.invalid/b.png','2026-10-01','2026-10-02',0)")
         conn.commit()
 
     def execute_query(self, query: str, max_records: int = 10) -> List[Dict[str, Any]]:
@@ -161,8 +105,7 @@ class MockCustomerDatabase:
         verdict = validate_select(query, max_records, DEFAULT_SCHEMA)
         if not verdict.valid:
             raise ReadOnlyViolation(
-                f"query rejected by SQL AST guard: {verdict.reason}"
-            )
+                f"query rejected by SQL AST guard: {verdict.reason}")
         cur = self.conn.cursor()
         cur.execute(verdict.normalized_sql)
         columns = [desc[0] for desc in cur.description]
@@ -178,8 +121,7 @@ if __name__ == "__main__":
     print("SIMULATION ONLY — synthetic customer records.")
     db = MockCustomerDatabase()
     results = db.execute_query(
-        "SELECT customer_id, tier FROM customers WHERE account_balance > 1000", 10
-    )
+        "SELECT customer_id, tier FROM customers WHERE account_balance > 1000", 10)
     print(f"Mock DB initialized. Sample records retrieved: {len(results)}")
     for r in results:
         print(f" - {r['customer_id']} ({r['tier']})")

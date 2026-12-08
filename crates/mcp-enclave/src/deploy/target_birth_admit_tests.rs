@@ -164,7 +164,7 @@ impl Fixture {
             "deployment_config_sha256":hex::encode(Sha256::digest(&state.plan.bytes)),
             "source_git_commit":"a".repeat(40),"source_manifest_sha256":"b".repeat(64),"source_input_count":1,
             "codesign_pins_sha256":hash,"staging_root":target.layout.staging_root,"external_provenance":"UNKNOWN",
-            "files":[{"path":"bin/depot-enclave","sha256":"c".repeat(64),"size":1},
+            "files":[{"path":"bin/mcp-enclave","sha256":"c".repeat(64),"size":1},
                 {"path":"codesign-pins.json","sha256":hash,"size":pins.len()}]}),
         );
         let policy = support.join("public/policy.json");

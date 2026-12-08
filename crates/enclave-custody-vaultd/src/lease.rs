@@ -1,6 +1,6 @@
 //! A2 15-minute biometric lease table (FS-703 §3.1, §4.1).
 //!
-//! A2 elevated session operations (cross-domain depot joins, reading INTERNAL
+//! A2 elevated session operations (cross-domain MCP joins, reading INTERNAL
 //! schemas, refreshing L2 Biscuit capability leases) are granted a 15-minute
 //! lease upon successful Touch ID authentication, scoped strictly to
 //! `(caller_spiffe_id, target_namespace, biscuit_root_blake3)`.
@@ -40,6 +40,8 @@ pub struct LeaseEntry {
 #[derive(Debug, Default)]
 pub struct LeaseTable {
     entries: BTreeMap<LeaseKey, LeaseEntry>,
+    /// Signed shorter lifetime for new grants; never above 15 minutes.
+    duration_ns: Option<u64>,
 }
 
 impl LeaseTable {
@@ -47,7 +49,14 @@ impl LeaseTable {
     pub fn new() -> Self {
         Self {
             entries: BTreeMap::new(),
+            duration_ns: None,
         }
+    }
+
+    /// Lifetime of later grants, from the signed host config; clamped to
+    /// at most 15 minutes. Existing leases keep their expiry.
+    pub fn set_duration_s(&mut self, seconds: u32) {
+        self.duration_ns = Some((u64::from(seconds) * 1_000_000_000).min(LEASE_DURATION_NS));
     }
 
     /// Check if a valid, unexpired lease exists.
@@ -85,7 +94,7 @@ impl LeaseTable {
         };
         let entry = LeaseEntry {
             granted_at_mach_ns: now_mach_ns,
-            expires_at_mach_ns: now_mach_ns.saturating_add(LEASE_DURATION_NS),
+            expires_at_mach_ns: now_mach_ns.saturating_add(self.duration_ns.unwrap_or(LEASE_DURATION_NS)),
         };
         self.entries.insert(key, entry);
     }
@@ -113,6 +122,25 @@ impl LeaseTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_lease_lifetime_shortens_new_grants_and_never_exceeds_fifteen_minutes() {
+        const S: u64 = 1_000_000_000;
+        let mut table = LeaseTable::new();
+        table.set_duration_s(120);
+        table.grant("spiffe://c", "models", [1; 32], 0);
+        assert!(table.is_valid("spiffe://c", "models", &[1; 32], 119 * S));
+        assert!(!table.is_valid("spiffe://c", "models", &[1; 32], 120 * S));
+        // Scope is exact: another namespace or root gets nothing.
+        assert!(!table.is_valid("spiffe://c", "other", &[1; 32], 0));
+        assert!(!table.is_valid("spiffe://c", "models", &[2; 32], 0));
+        table.set_duration_s(3600);
+        table.grant("spiffe://c", "models", [3; 32], 0);
+        assert!(table.is_valid("spiffe://c", "models", &[3; 32], LEASE_DURATION_NS - 1));
+        assert!(!table.is_valid("spiffe://c", "models", &[3; 32], LEASE_DURATION_NS));
+        table.revoke_all();
+        assert!(!table.is_valid("spiffe://c", "models", &[3; 32], 0));
+    }
 
     #[test]
     fn lease_lifecycle_and_scoping() {

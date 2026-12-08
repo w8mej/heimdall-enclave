@@ -70,8 +70,44 @@ impl RemoteSsmRunner {
     pub fn new(args: DaemonArgs) -> Self { Self { args } }
     fn call(&self, req:&Request<'_>) -> EnclaveResult<Response> {
         let mut client=self.args.connect(DaemonId::ModelRunner)?;
-        client.set_timeout(Some(std::time::Duration::from_secs(5)))?;
+        client.set_timeout(Some(runner_timeout(req)))?;
         client.call(req)
+    }
+}
+
+/// Control calls (fork, exit, cancel) do no model work.
+const SSM_CONTROL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Ingest and generate run the model in UID 701, which bounds each request
+/// itself (a real RWKV7: 5 s plus 0.5 s per token). The runtime waits almost
+/// the gateway's whole window (`IO_TIMEOUT`, 30 s) so an overrun fails here,
+/// cleanly, before the gateway gives up. B8.2: a flat 5 s abandoned real
+/// RWKV7 requests the runner then completed (`IPC_RELEASE_REFUSED`).
+const SSM_MODEL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(28);
+
+fn runner_timeout(req:&Request<'_>) -> std::time::Duration {
+    match req {
+        Request::SsmIngestOwned { .. } | Request::SsmGenerateOwned { .. } => SSM_MODEL_TIMEOUT,
+        _ => SSM_CONTROL_TIMEOUT,
+    }
+}
+
+#[cfg(test)]
+mod runner_timeout_tests {
+    use super::*;
+
+    #[test]
+    fn model_work_waits_for_the_runner_but_inside_the_gateway_window() {
+        let bytes = serde_bytes::Bytes::new(b"hello");
+        let label = Label::new(enclave_core::label::Conf::C1, enclave_core::label::Taint::T3);
+        for req in [Request::SsmIngestOwned { scope:[0;32], label, bytes:&bytes }, Request::SsmGenerateOwned { scope:[0;32], n:32 }] {
+            let timeout = runner_timeout(&req);
+            // The runner's own bound for the batch's 32 tokens is 5 s + 16 s.
+            assert!(timeout >= std::time::Duration::from_secs(21));
+            assert!(timeout < enclave_core::ipc::IO_TIMEOUT);
+        }
+        for req in [Request::SsmForkOwned { scope:[0;32], label }, Request::SsmExitOwned { scope:[0;32] }, Request::CancelGeneration] {
+            assert_eq!(runner_timeout(&req), SSM_CONTROL_TIMEOUT);
+        }
     }
 }
 impl SsmPort for RemoteSsmRunner {

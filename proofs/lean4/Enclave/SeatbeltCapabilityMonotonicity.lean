@@ -3,7 +3,7 @@ Copyright (c) 2026 Enterprise Enclave Authors. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 
 Darwin Seatbelt (.sb) Capability Preorders & Sandbox Monotonicity
-Normative Specification: Darwin sandbox-exec & crates/depot-enclave/src/launchd.rs
+Normative Specification: Darwin sandbox-exec & crates/mcp-enclave/src/launchd.rs
 -/
 
 -- ASSURANCE: a standalone specification using Nat, records and Booleans.

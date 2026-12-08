@@ -1,5 +1,5 @@
 //! Daemon entry point (UID 705 `_enclavezk`): argument handling, peer wiring and the
-//! service loop, shared by the dedicated binary and `depot-enclave __daemon`.
+//! service loop, shared by the dedicated binary and `mcp-enclave __daemon`.
 
 use std::sync::Mutex;
 
@@ -179,7 +179,7 @@ fn check_accelerated_schedule(args: &DaemonArgs) -> EnclaveResult<bool> {
 /// Run the daemon until SIGTERM / SIGINT.
 pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
     args.bind_deployment_for_daemon(DaemonId::ZkAuditor)?;
-    enclave_core::host_config::require_profile_floor(
+    enclave_core::host_config::require_profile_floor_at_start(
         &args.socket_dir, args.profile, args.dev_same_uid,
     )?;
     let accelerated = check_accelerated_schedule(&args)?;
@@ -317,6 +317,9 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
         DaemonId::ZkAuditor,
         &args,
         move |p, r| {
+            // A supervisor wipe acknowledges once erased; its audit line is
+            // synced right after the reply (owner decision 2026-12-02).
+            if matches!(&r, ZkRequest::Wipe) { enclave_core::audit::defer_sync_until_reply(); }
             // Safety cleanup remains available even when trust/config expires.
             if !matches!(&r, ZkRequest::Wipe) {
                 enclave_core::host_config::require_profile_floor(

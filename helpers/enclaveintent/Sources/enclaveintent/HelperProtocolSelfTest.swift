@@ -71,7 +71,17 @@ enum HelperProtocolSelfTest {
             catch Failure.acceptedMalformedInput { throw Failure.acceptedMalformedInput }
             catch {}
         }
-        print("helper protocol private probes: valid frame PASS; malformed6 PASS; untrusted path/peer PASS; display positive2/reject6 PASS; PIN protocol positive/reject3 PASS (no PIN UI or authenticator)")
+        // A peer that hangs up mid-write fails that write with EPIPE. Without
+        // main.swift's SIG_IGN the signal ends the whole helper, YubiKey relay
+        // included (B9.1, 2026-12-04: YUBIKEY_RELAY_UNAVAILABLE mid-reveal).
+        var hungUp = [Int32](repeating: -1, count: 2)
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &hungUp) == 0 else { throw Failure.validInputRejected }
+        close(hungUp[1])
+        let wrote = write(hungUp[0], [UInt8(1)], 1)
+        let writeError = errno
+        close(hungUp[0])
+        guard wrote < 0, writeError == EPIPE else { throw Failure.validInputRejected }
+        print("helper protocol private probes: valid frame PASS; malformed6 PASS; untrusted path/peer PASS; display positive2/reject6 PASS; PIN protocol positive/reject3 PASS; peer hang-up EPIPE PASS (no PIN UI or authenticator)")
     }
 }
 #endif

@@ -35,7 +35,7 @@ body:
         - "UID 704: enclave-agent-runtime (Cedar/Biscuit IFC & Context Heap)"
         - "UID 705: enclave-zk-auditor (Plonky3 ZK Proofs & DFA Redaction)"
         - "Darwin Kernel: Seatbelt (.sb) Sandbox & pfctl Packet Filter"
-        - "Supervisor & IPC: Mach bootstrap, LOCAL_PEERTOKEN, depot-enclave"
+        - "Supervisor & IPC: Mach bootstrap, LOCAL_PEERTOKEN, mcp-enclave"
         - "Cryptographic Primitives: ML-KEM-768, X25519 HPKE, Ed25519, DPoP"
     validations:
       required: true

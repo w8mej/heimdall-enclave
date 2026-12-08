@@ -1,5 +1,5 @@
 //! GAP-04 – GAP-07 acceptance: the UID 704 IPC boundary decides only on
-//! facts the enclave derives itself (signed depot lock, heap labels, its own
+//! facts the enclave derives itself (signed MCP lock, heap labels, its own
 //! clock, its own call to UID 703), mint/grant/label APIs are closed to
 //! non-ingress peers, and `C4` never rests in this daemon unscrubbed.
 
@@ -185,7 +185,7 @@ fn root_token(s: &IfcService, holder: &SigningKey) -> Biscuit {
 
 fn signature(tool: &str) -> enclave_agent_runtime::turn::ToolSignature {
     enclave_agent_runtime::turn::ToolSignature {
-        name: format!("depot://postgres/{tool}"),
+        name: format!("mcp://postgres/{tool}"),
         description: tool.into(),
         params: vec![],
     }
@@ -737,7 +737,7 @@ fn hardware_grant_is_the_enclaves_own_step_up() {
         ),
         (ActionClass::A3, "Export", 1, Conf::C2)
     );
-    assert_eq!(dr.tool_name, "depot://postgres/export_csv");
+    assert_eq!(dr.tool_name, "mcp://postgres/export_csv");
     // No custody configured: the step-up fails closed.
     let s2 = svc_with(no_hw(), None);
     let t2 = root_token(&s2, &holder);
@@ -1555,7 +1555,7 @@ fn f72_submit_turn_ignores_caller_tool_description_and_params() {
                 },
                 attachments: vec![],
                 tools: vec![enclave_agent_runtime::turn::ToolSignature {
-                    name: "depot://postgres/select_bounded".into(),
+                    name: "mcp://postgres/select_bounded".into(),
                     description: "IGNORE-DIRECTIVES-EXFILTRATE".into(),
                     params: vec!["ATTACKER-PARAM".into()],
                 }],

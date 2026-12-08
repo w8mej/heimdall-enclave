@@ -400,7 +400,7 @@ fn pending_inventory(state:&BirthState)->Vec<u8> {
         "source_git_commit":"a".repeat(40),"source_manifest_sha256":"b".repeat(64),
         "source_input_count":1,"external_provenance":"UNKNOWN",
         "staging_root":state.plan.target.layout.staging_root,"codesign_pins_sha256":"c".repeat(64),
-        "files":[{"path":"bin/depot-enclave","sha256":"d".repeat(64),"size":1},
+        "files":[{"path":"bin/mcp-enclave","sha256":"d".repeat(64),"size":1},
             {"path":"codesign-pins.json","sha256":"c".repeat(64),"size":1}]
     })).unwrap()
 }

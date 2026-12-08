@@ -61,6 +61,26 @@ pub struct AdapterControls {
 }
 
 impl AdapterControls {
+    /// The profile-dependent checks a bind applies: the model's minimum
+    /// profile and the diffusion deadline ceiling. Admission calls this before
+    /// any download, so a mismatched manifest fails in seconds; the bind still
+    /// applies it as the authoritative check.
+    pub fn admit_on(&self, profile: Profile) -> EnclaveResult<()> {
+        if profile < self.min_profile {
+            fail!(EPERM, "PROFILE_BELOW_MODEL_MINIMUM", "{profile} < {}", self.min_profile);
+        }
+        let ceiling = crate::manifest::diffusion_deadline_ceiling_ms(profile);
+        if self.diffusion_deadline_ms > ceiling {
+            fail!(
+                EPERM,
+                "DIFFUSION_DEADLINE_ABOVE_PROFILE",
+                "{} ms > {ceiling} ms at {profile}",
+                self.diffusion_deadline_ms
+            );
+        }
+        Ok(())
+    }
+
     /// Compute from the manifest.
     pub fn bind(m: &ModelManifestV1) -> EnclaveResult<Self> {
         let sc = m.controls();
@@ -222,23 +242,7 @@ impl EnclaveModelAdapter {
     ) -> EnclaveResult<Self> {
         manifest.validate()?;
         let controls = AdapterControls::bind(&manifest)?;
-        if profile < controls.min_profile {
-            fail!(
-                EPERM,
-                "PROFILE_BELOW_MODEL_MINIMUM",
-                "{profile} < {}",
-                controls.min_profile
-            );
-        }
-        let ceiling = crate::manifest::diffusion_deadline_ceiling_ms(profile);
-        if controls.diffusion_deadline_ms > ceiling {
-            fail!(
-                EPERM,
-                "DIFFUSION_DEADLINE_ABOVE_PROFILE",
-                "{} ms > {ceiling} ms at {profile}",
-                controls.diffusion_deadline_ms
-            );
-        }
+        controls.admit_on(profile)?;
         if hex::encode(Sha256::digest(file)) != manifest.artifact.sha256 {
             fail!(EACCES, "ARTIFACT_SHA256_MISMATCH");
         }

@@ -6,12 +6,20 @@
   "commands": [
     {
       "cwd": "proofs/lean4",
-      "argv": ["lake", "build", "authorization_vectors"],
+      "argv": [
+        "lake",
+        "build",
+        "authorization_vectors"
+      ],
       "exit_code": 0
     },
     {
       "cwd": "proofs/lean4",
-      "argv": ["lake", "exe", "authorization_vectors"],
+      "argv": [
+        "lake",
+        "exe",
+        "authorization_vectors"
+      ],
       "exit_code": 0
     }
   ],

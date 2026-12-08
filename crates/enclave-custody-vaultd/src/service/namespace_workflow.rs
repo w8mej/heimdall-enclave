@@ -50,6 +50,45 @@ impl VaultService {
         enclave_crypto::namespace::CasKeyLease,
         Option<u64>,
     )> {
+        // Diagnostics (B8.2): each namespace ceremony's operation, outcome
+        // and duration. Namespace, epoch and reason codes only.
+        let label = operation.verb();
+        let started = std::time::Instant::now();
+        eprintln!(
+            "NAMESPACE_CEREMONY_START unix={} op={label} ns={} epoch={} peer_uid={}",
+            enclave_crypto::time::now_unix(),
+            wrapped.namespace,
+            wrapped.epoch,
+            peer.uid
+        );
+        let outcome =
+            self.cas_key_custody_for_started_inner(peer, wrapped, operation, request_start);
+        match &outcome {
+            Ok(_) => eprintln!(
+                "NAMESPACE_CEREMONY_DONE unix={} op={label} elapsed_ms={}",
+                enclave_crypto::time::now_unix(),
+                started.elapsed().as_millis()
+            ),
+            Err(e) => eprintln!(
+                "NAMESPACE_CEREMONY_REFUSED unix={} op={label} elapsed_ms={} reason={}",
+                enclave_crypto::time::now_unix(),
+                started.elapsed().as_millis(),
+                e.reason
+            ),
+        }
+        outcome
+    }
+    fn cas_key_custody_for_started_inner(
+        &self,
+        peer: &PeerCredentials,
+        wrapped: &enclave_crypto::namespace::WrappedNamespaceKey,
+        operation: NamespaceCustodyOperation,
+        request_start: u64,
+    ) -> EnclaveResult<(
+        SecretKey32,
+        enclave_crypto::namespace::CasKeyLease,
+        Option<u64>,
+    )> {
         let complete_cap = request_start
             .checked_add(crate::ceremony::CEREMONY_BUDGET_NS)
             .ok_or_else(|| err!(ETIMEDOUT, "CEREMONY_BUDGET_EXCEEDED"))?;
@@ -58,8 +97,10 @@ impl VaultService {
             .cas_key_generation
             .load(std::sync::atomic::Ordering::SeqCst);
         let mut ceremony = self.lock_sensitive_ceremony()?;
-        if ceremony.hw.simulated && !self.cas_keys_authorized() {
-            fail!(EACCES, "CAS_KEY_LEASE_REVOKED");
+        let a2_recovery = matches!(operation, NamespaceCustodyOperation::Access)
+            && self.cas_a2_recovery_pending();
+        if ceremony.hw.simulated && !self.cas_keys_authorized() && !a2_recovery {
+            return Err(self.cas_lease_revoked_refusal());
         }
         ceremony.enter_generation(captured_generation);
         self.prepare_fresh_authorization(captured_generation)?;
@@ -128,18 +169,48 @@ impl VaultService {
             )
         };
         let before = ceremony.counters.clone();
+        // FS-703 §3.5 Option C: an L2 read uses the access envelope under an A2
+        // Touch ID lease of the signed lifetime; no YubiKey, no PRF.
+        let access = matches!(operation, NamespaceCustodyOperation::Access);
+        if access {
+            let lease_s = self
+                .namespace_access_lease_s(profile)?
+                .ok_or_else(|| err!(EACCES, "NAMESPACE_ACCESS_DISABLED"))?;
+            ceremony.leases.set_duration_s(lease_s);
+        }
         // Legacy software namespace fixtures explicitly model only dual shares.
         // Native releases always require the full D2 intent ceremony. Missing
         // independent A4 authority refuses before any physical key operation.
         let full_ceremony = !ceremony.hw.simulated || committed || capsule.is_some();
         let deadline_ns = full_ceremony.then_some(complete_cap);
         if full_ceremony {
-            lease_deadline = lease_deadline.min(complete_cap);
+            // The cap bounds the ceremony and the key's handoff (`deadline_ns`).
+            // An access (A2) lease keeps the lifetime it advertises, so CAS can
+            // renew it before expiry under the Touch ID lease during a
+            // download; A3/A4 releases stay bounded by the cap.
+            if !access {
+                lease_deadline = lease_deadline.min(complete_cap);
+            }
             if SystemClock::default().now_ns() >= complete_cap {
                 fail!(ETIMEDOUT, "CEREMONY_BUDGET_EXCEEDED");
             }
         }
-        let prf = if !full_ceremony {
+        let prf = if access {
+            // A2: Touch ID, or a hit on the scoped lease. Simulated legacy
+            // fixtures (no full ceremony) model the factor as satisfied.
+            if full_ceremony {
+                ceremony
+                    .run_started(&intent, None, Some(&self.ceremony_cancelled), request_start)
+                    .and_then(|mut grant| {
+                        grant.check_valid_at(enclave_crypto::time::now_unix())?;
+                        grant.check_valid_at_boot(SystemClock::default().now_ns())?;
+                        grant.consume()?;
+                        Ok((None, grant.valid_until_unix, grant.valid_until_boot_ns))
+                    })
+            } else {
+                Ok((None, None, None))
+            }
+        } else if !full_ceremony {
             let c = &mut *ceremony;
             Self::enrollment_prf(
                 &mut c.hw,
@@ -148,7 +219,7 @@ impl VaultService {
                 &mut c.counters,
                 &mut c.counter_store,
             )
-            .map(|prf| (prf, None, None))
+            .map(|prf| (Some(prf), None, None))
         } else {
             if operation.action() == ActionClass::A4 && ceremony.hw.oidc_provider.is_none() {
                 fail!(EACCES, "NAMESPACE_A4_AUTHORITY_REQUIRED");
@@ -167,7 +238,7 @@ impl VaultService {
                     grant
                         .prf
                         .take()
-                        .map(|prf| (prf, grant.valid_until_unix, grant.valid_until_boot_ns))
+                        .map(|prf| (Some(prf), grant.valid_until_unix, grant.valid_until_boot_ns))
                         .ok_or_else(|| err!(EACCES, "PRF_MISSING"))
                 })
         };
@@ -179,6 +250,30 @@ impl VaultService {
         if let Some(deadline) = valid_until_boot {
             lease_deadline = lease_deadline.min(deadline);
         }
+        if access {
+            // Both shares from the Secure Enclave, independent of the A4
+            // share and the YubiKey PRF behind the admin envelope.
+            let primary = ceremony.hw.sep.ecdh_share(PrfTier::A3)?;
+            let secondary = ceremony.hw.sep.l1_secondary_share(PrfTier::A3)?;
+            let kek = enclave_crypto::namespace::access_kek(
+                primary.expose(),
+                secondary.expose(),
+                &wrapped.namespace,
+                wrapped.wrapping_epoch,
+            )?;
+            return self.issue_cas_key_lease(
+                peer,
+                ceremony,
+                captured_generation,
+                profile,
+                operation.action(),
+                kek,
+                lease,
+                lease_deadline,
+                deadline_ns,
+            );
+        }
+        let prf = prf.ok_or_else(|| err!(EACCES, "PRF_MISSING"))?;
         let sep = ceremony.hw.sep.ecdh_share(PrfTier::A4)?;
         let revision = ceremony
             .hw
@@ -233,10 +328,42 @@ impl VaultService {
                 wrapped.wrapping_epoch,
             )?
         };
+        self.issue_cas_key_lease(
+            peer,
+            ceremony,
+            captured_generation,
+            profile,
+            operation.action(),
+            kek,
+            lease,
+            lease_deadline,
+            deadline_ns,
+        )
+    }
+
+    /// Finish a namespace release: budget check, fresh-authorization fence,
+    /// lease registration and lifecycle release permit.
+    #[allow(clippy::too_many_arguments)]
+    fn issue_cas_key_lease(
+        &self,
+        peer: &PeerCredentials,
+        ceremony: std::sync::MutexGuard<'_, Ceremony>,
+        captured_generation: u64,
+        profile: Profile,
+        action: ActionClass,
+        kek: SecretKey32,
+        mut lease: enclave_crypto::namespace::CasKeyLease,
+        mut lease_deadline: u64,
+        deadline_ns: Option<u64>,
+    ) -> EnclaveResult<(
+        SecretKey32,
+        enclave_crypto::namespace::CasKeyLease,
+        Option<u64>,
+    )> {
         if deadline_ns.is_some_and(|deadline| ceremony.clock.now_ns() >= deadline) {
             fail!(ETIMEDOUT, "CEREMONY_BUDGET_EXCEEDED");
         }
-        self.finish_fresh_authorization(captured_generation, profile, operation.action())?;
+        self.finish_fresh_authorization(captured_generation, profile, action)?;
         drop(ceremony);
         {
             let mut st = self.lock_sensitive_state()?;
@@ -251,11 +378,13 @@ impl VaultService {
             lease_deadline =
                 Self::release_boot_deadline(Some(lease_deadline), Some(lease.expires_unix))?
                     .ok_or_else(|| err!(EACCES, "CAS_KEY_LEASE_REVOKED"))?;
-            if !self.cas_keys_authorized()
-                || self
-                    .cas_key_generation
-                    .load(std::sync::atomic::Ordering::SeqCst)
-                    != lease.generation
+            if !self.cas_keys_authorized() {
+                return Err(self.cas_lease_revoked_refusal());
+            }
+            if self
+                .cas_key_generation
+                .load(std::sync::atomic::Ordering::SeqCst)
+                != lease.generation
                 || lease.expires_unix <= now
             {
                 fail!(EACCES, "CAS_KEY_LEASE_REVOKED");

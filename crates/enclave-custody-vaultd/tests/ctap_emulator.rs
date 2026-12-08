@@ -144,7 +144,7 @@ fn ceremony(
 }
 
 fn tmpdir() -> PathBuf {
-    let d = PathBuf::from("/tmp").join(format!("depotemu-{:x}", enclave_core::rng::u64()));
+    let d = PathBuf::from("/tmp").join(format!("mcpemu-{:x}", enclave_core::rng::u64()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -324,6 +324,8 @@ fn daemon_probe_reaches_the_emulator_and_checks_mds() {
     // A raw allowlist file and its mtime are not authenticated TUF freshness.
     assert_eq!(v["mds"]["allowed"], false, "{v}");
     assert!(v["mds"]["reason"].as_str().unwrap().contains("CUSTODY_METADATA_STALE"));
+    // The model itself is checked separately, without claiming freshness.
+    assert_eq!(v["mds"]["allowlisted"], true, "{v}");
     assert!(v["extensions"]
         .as_array()
         .unwrap()

@@ -38,12 +38,12 @@ fn test_munki_pkginfo_plists() {
     let postinstall = fs::read_to_string(repo.join("packaging/pkg/scripts/postinstall")).unwrap();
     assert!(postinstall.contains("deploy install"));
     assert!(postinstall.contains("deploy verify"));
-    assert!(core_content.contains("depot-enclave deploy purge"));
+    assert!(core_content.contains("mcp-enclave deploy purge"));
 
     assert!(model_content.contains("<key>name</key>"));
     assert!(model_content.contains("com.enterprise.enclave.model.llada8b"));
     assert!(model_content.contains("<string>com.enterprise.enclave.core</string>"));
-    assert!(model_content.contains("depot-enclave deploy hydrate"));
+    assert!(model_content.contains("mcp-enclave deploy hydrate"));
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn test_fleet_gitops_and_queries() {
 
     let yaml_content = fs::read_to_string(&installer_yaml).unwrap();
     assert!(yaml_content.contains("kind: software"));
-    assert!(yaml_content.contains("depot-enclave deploy install --profile L2"));
+    assert!(yaml_content.contains("mcp-enclave deploy install --profile L2"));
 
     let queries = [
         "enclave_processes.sql",
@@ -104,14 +104,14 @@ fn f121_build_pkg_requires_real_distribution_and_signing_policy() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("missing distribution artifact"));
     assert!(!dist.exists(), "dry-run must not synthesize artifacts");
     // Admission fixtures only: these do not claim a signed macOS distribution.
-    for name in ["bin/depot-enclave", "codesign-pins.json", "SHA256SUMS", "launchd/provision-accounts.sh"] {
+    for name in ["bin/mcp-enclave", "codesign-pins.json", "SHA256SUMS", "launchd/provision-accounts.sh"] {
         let p = dist.join(name); fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, b"fixture").unwrap();
     }
     let nonexec = run();
     assert_eq!(nonexec.status.code(), Some(20));
     assert!(String::from_utf8_lossy(&nonexec.stderr).contains("CLI is not executable"));
-    fs::set_permissions(dist.join("bin/depot-enclave"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(dist.join("bin/mcp-enclave"), fs::Permissions::from_mode(0o755)).unwrap();
     fs::create_dir(dist.join("EnclaveCustody.app")).unwrap();
     let unsigned = run();
     assert_eq!(unsigned.status.code(), Some(20));
@@ -122,18 +122,18 @@ fn f121_build_pkg_requires_real_distribution_and_signing_policy() {
 #[test]
 fn f121_each_missing_artifact_fails_without_staging_or_placeholder() {
     let script = repo_root().join("packaging/pkg/build-pkg.sh");
-    for missing in ["bin/depot-enclave", "codesign-pins.json", "SHA256SUMS", "launchd/provision-accounts.sh"] {
+    for missing in ["bin/mcp-enclave", "codesign-pins.json", "SHA256SUMS", "launchd/provision-accounts.sh"] {
         for empty in [false, true] {
             let h = MockHarness::new("f121-missing");
             let dist = h.temp_dir.join("dist");
             let output = h.temp_dir.join("output");
-            for name in ["bin/depot-enclave", "codesign-pins.json", "SHA256SUMS", "launchd/provision-accounts.sh"] {
+            for name in ["bin/mcp-enclave", "codesign-pins.json", "SHA256SUMS", "launchd/provision-accounts.sh"] {
                 let path = dist.join(name);
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
                 if name != missing || empty { fs::write(&path, if name == missing { b"".as_slice() } else { b"fixture".as_slice() }).unwrap(); }
             }
-            if dist.join("bin/depot-enclave").exists() {
-                fs::set_permissions(dist.join("bin/depot-enclave"), fs::Permissions::from_mode(0o755)).unwrap();
+            if dist.join("bin/mcp-enclave").exists() {
+                fs::set_permissions(dist.join("bin/mcp-enclave"), fs::Permissions::from_mode(0o755)).unwrap();
             }
             fs::create_dir(dist.join("EnclaveCustody.app")).unwrap();
             for dry_run in [false, true] {
@@ -161,8 +161,8 @@ fn f121_unsigned_development_dry_run_stages_without_installing_or_publishing() {
     let output = h.temp_dir.join("output with spaces");
     fs::create_dir_all(dist.join("bin")).unwrap();
     // Use the actual built Mach-O CLI, rather than an exit-zero placeholder.
-    fs::copy(env!("CARGO_BIN_EXE_depot-enclave"), dist.join("bin/depot-enclave")).unwrap();
-    fs::set_permissions(dist.join("bin/depot-enclave"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_mcp-enclave"), dist.join("bin/mcp-enclave")).unwrap();
+    fs::set_permissions(dist.join("bin/mcp-enclave"), fs::Permissions::from_mode(0o755)).unwrap();
     fs::create_dir_all(dist.join("launchd")).unwrap();
     fs::copy(repo_root().join("launchd/provision-accounts.sh"), dist.join("launchd/provision-accounts.sh")).unwrap();
     fs::write(dist.join("codesign-pins.json"), b"{\"fixture_only\":true}\n").unwrap();
@@ -187,7 +187,7 @@ fn f121_unsigned_development_dry_run_stages_without_installing_or_publishing() {
     assert_eq!(fs::read_dir(&output).unwrap().count(), 0, "dry-run must not publish a package");
     let root = stdout.lines().find_map(|line| line.strip_prefix("Dry-run: pkgbuild --root ")).unwrap().split(" --scripts ").next().unwrap();
     assert!(!std::path::Path::new(root).exists(), "temporary payload is cleaned after staging");
-    assert_eq!(fs::read(dist.join("bin/depot-enclave")).unwrap(), fs::read(env!("CARGO_BIN_EXE_depot-enclave")).unwrap(), "staging cannot replace actual CLI with placeholder");
+    assert_eq!(fs::read(dist.join("bin/mcp-enclave")).unwrap(), fs::read(env!("CARGO_BIN_EXE_mcp-enclave")).unwrap(), "staging cannot replace actual CLI with placeholder");
     println!("F121_NATIVE_STAGING: actual CLI copied; fixture metadata/app; dry-run only; no pkgbuild/productbuild/install executed");
 }
 
@@ -210,8 +210,8 @@ impl MockHarness {
 
         let log_file = temp_dir.join("calls.log");
 
-        // Create mock depot-enclave
-        let mock_cli = temp_dir.join("depot-enclave");
+        // Create mock mcp-enclave
+        let mock_cli = temp_dir.join("mcp-enclave");
         let script = format!(
             r#"#!/bin/sh
 echo "$@" >> "{}"
@@ -337,9 +337,9 @@ except (ValueError, KeyError, TypeError): sys.exit(1)
     let mut copies = Vec::new();
     for name in ["EA-Enclave-Status.sh", "EA-Enclave-Security.sh"] {
         let source = fs::read_to_string(repo.join("adapters/jamf").join(name)).unwrap();
-        assert!(source.contains("CLI=/opt/enterprise/enclave/bin/depot-enclave"));
+        assert!(source.contains("CLI=/opt/enterprise/enclave/bin/mcp-enclave"));
         assert!(!source.contains("ENCLAVE_CLI"));
-        let copied = source.replace("/opt/enterprise/enclave/bin/depot-enclave", h.mock_cli.to_str().unwrap())
+        let copied = source.replace("/opt/enterprise/enclave/bin/mcp-enclave", h.mock_cli.to_str().unwrap())
             .replace("/usr/bin/plutil", parser.to_str().unwrap());
         let path = h.temp_dir.join(name); fs::write(&path, copied).unwrap(); copies.push(path);
     }

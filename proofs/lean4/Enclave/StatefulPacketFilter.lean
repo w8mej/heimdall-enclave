@@ -3,7 +3,7 @@ Copyright (c) 2026 Enterprise Enclave Authors. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 
 macOS Darwin Packet Filter (pf) Stateful Connection Tracking ('keep state') Proofs
-Normative Specification: crates/depot-enclave/src/pf.rs::render_llm_isolation_rules, ADR-001, & FS-701 §3.1
+Normative Specification: crates/mcp-enclave/src/pf.rs::render_llm_isolation_rules, ADR-001, & FS-701 §3.1
 -/
 
 import Enclave.PacketFilter

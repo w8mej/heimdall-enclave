@@ -23,8 +23,7 @@ impl Fixture {
             aaguid: [0; 16],
             firmware_version: 0,
         };
-        let vector: Value =
-            serde_json::from_str(include_str!("../tests/fixtures/vector-2.json")).unwrap();
+        let vector:Value=serde_json::from_str(include_str!("../../../docs/remediation/yubikey-execution-20261115/agent3/protocol-candidate/vector-2.json")).unwrap();
         let mut intent = vector["intent"].clone();
         intent["profile"] = json!("L3");
         let mut context = vector["context"].clone();

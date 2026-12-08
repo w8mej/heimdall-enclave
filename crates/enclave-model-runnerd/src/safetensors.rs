@@ -41,6 +41,30 @@ fn dtype_size(d: &str) -> EnclaveResult<usize> {
     })
 }
 
+/// The `__metadata__` map of a stream's header, reading only the header
+/// (at most [`MAX_HEADER`] bytes), never the tensor data.
+pub fn read_metadata<R: std::io::Read>(input: &mut R) -> EnclaveResult<BTreeMap<String, String>> {
+    let mut len = [0u8; 8];
+    input.read_exact(&mut len).map_err(|_| err!(EINVAL, "SAFETENSORS_TRUNCATED"))?;
+    let n = u64::from_le_bytes(len);
+    if n > MAX_HEADER as u64 {
+        fail!(EINVAL, "SAFETENSORS_HEADER_LEN");
+    }
+    let mut header = vec![0u8; n as usize];
+    input.read_exact(&mut header).map_err(|_| err!(EINVAL, "SAFETENSORS_TRUNCATED"))?;
+    let mut v: Map<String, Value> = serde_json::from_slice(&header)
+        .map_err(|e| err!(EINVAL, "SAFETENSORS_HEADER_JSON", "{e}"))?;
+    let mut metadata = BTreeMap::new();
+    if let Some(entries) = v.remove("__metadata__") {
+        let Value::Object(entries) = entries else { fail!(EINVAL, "SAFETENSORS_METADATA") };
+        for (key, value) in entries {
+            let Value::String(text) = value else { fail!(EINVAL, "SAFETENSORS_METADATA") };
+            metadata.insert(key, text);
+        }
+    }
+    Ok(metadata)
+}
+
 /// Parse the header of `file`.
 pub fn parse(file: &[u8]) -> EnclaveResult<TensorIndex> {
     let n = u64::from_le_bytes(

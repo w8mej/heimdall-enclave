@@ -1,0 +1,31 @@
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+exclude = [
+    ".git",
+    "target",
+    ".enclave-local",
+    ".trunk",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+]
+ignore = [
+    "E702",  # multiple statements on one line (used concisely in test runners)
+    "E741",  # ambiguous variable name (e.g. l for line in linters)
+    "E401",  # multiple imports on one line
+    "E731",  # do not assign a lambda
+    "E501",  # line length (handled by line-length = 120)
+]
+
+[tool.bandit]
+exclude_dirs = ["target", ".enclave-local", ".trunk"]
+skips = [
+    "B103",  # set_bad_file_permissions: test probes in temporary directories
+    "B404",  # import subprocess
+    "B603",  # subprocess call without shell=True
+]

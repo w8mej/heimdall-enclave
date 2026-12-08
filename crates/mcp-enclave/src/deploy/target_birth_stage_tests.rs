@@ -119,7 +119,7 @@ impl Fixture {
         state.prepare_seeds(&mut || Vec::new(), &mut sync).unwrap();
         let mut payloads = BTreeMap::from([
             (
-                PathBuf::from("bin/depot-enclave"),
+                PathBuf::from("bin/mcp-enclave"),
                 (0..(2 * 64 * 1024 + 37)).map(|i| (i % 251) as u8).collect(),
             ),
             (
@@ -511,7 +511,7 @@ fn same_original_destination_full_digest_and_named_identity_revalidation_is_stic
             .target
             .layout
             .staging_root
-            .join("bin/depot-enclave");
+            .join("bin/mcp-enclave");
         let bytes = std::fs::read(&path).unwrap();
         let held = &f.state.files[&path];
         let expected = held.streamed.as_ref().unwrap().sha256.clone();
@@ -544,7 +544,7 @@ fn guard_loss_midstream_retains_partial_file_and_all_final_errors() {
         .target
         .layout
         .staging_root
-        .join("bin/depot-enclave");
+        .join("bin/mcp-enclave");
     let lost = Cell::new(false);
     let failure = f
         .state
@@ -576,7 +576,7 @@ fn original_source_mutation_stops_before_next_effect_and_poison_cannot_be_restor
     let (mut sources, specs) = f.sources();
     let source = specs
         .iter()
-        .find(|s| matches!(&s.role,BirthSourceRole::Staged(p)if p==Path::new("bin/depot-enclave")))
+        .find(|s| matches!(&s.role,BirthSourceRole::Staged(p)if p==Path::new("bin/mcp-enclave")))
         .unwrap();
     let original = std::fs::read(&source.path).unwrap();
     let destination = f
@@ -585,7 +585,7 @@ fn original_source_mutation_stops_before_next_effect_and_poison_cannot_be_restor
         .target
         .layout
         .staging_root
-        .join("bin/depot-enclave");
+        .join("bin/mcp-enclave");
     let changed = Cell::new(false);
     let failure = f
         .state
@@ -622,7 +622,7 @@ fn foreign_file_symlink_fifo_and_directory_are_never_adopted_or_repaired() {
         f.state
             .create_directory(&directory, &mut || Vec::new(), &mut Vec::new(), &mut sync)
             .unwrap();
-        let path = directory.join("depot-enclave");
+        let path = directory.join("mcp-enclave");
         match kind {
             "file" => std::fs::write(&path, b"foreign").unwrap(),
             "symlink" => symlink("/nonexistent-foreign", &path).unwrap(),
@@ -677,7 +677,7 @@ fn file_sync_failure_preserves_created_original_names_and_denial() {
         .target
         .layout
         .staging_root
-        .join("bin/depot-enclave");
+        .join("bin/mcp-enclave");
     assert!(path.exists() && f.state.files.contains_key(&path));
     assert!(f.state.progress.denial_prepared);
     assert!(f.state.poisoned);
@@ -706,7 +706,7 @@ fn full_digest_gate_is_distinct_from_metadata_only_streaming_boundary() {
         .target
         .layout
         .staging_root
-        .join("bin/depot-enclave");
+        .join("bin/mcp-enclave");
     let original = std::fs::read(&path).unwrap();
     let mut changed = original.clone();
     changed[0] ^= 1;

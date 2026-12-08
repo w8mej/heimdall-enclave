@@ -36,7 +36,7 @@ pub mod darwin_sep;
 #[cfg(unix)]
 pub mod display;
 pub mod egress_uds;
-/// Daemon entry point (shared by the binary and `depot-enclave __daemon`).
+/// Daemon entry point (shared by the binary and `mcp-enclave __daemon`).
 pub mod entry;
 pub mod factors;
 pub mod guarded_approval;

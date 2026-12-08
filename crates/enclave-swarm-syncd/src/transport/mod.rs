@@ -12,6 +12,9 @@ pub mod iroh;
 pub mod ohttp_fetch;
 pub mod qos;
 pub mod quota;
+/// Resumable L2 downloads: retained encrypted stream prefixes.
+pub mod resume;
+pub(crate) mod stream_error;
 pub mod r2;
 pub mod receipt;
 
@@ -19,6 +22,8 @@ pub mod receipt;
 pub mod registry;
 /// Mutual-TLS QUIC distribution with live-exporter issuer capabilities.
 pub mod quic;
+/// QUIC client sockets connected to their one peer (sandbox-compatible).
+mod connected_udp;
 
 /// Bounded encrypted chunked OHTTP model delivery.
 pub mod oblivious;

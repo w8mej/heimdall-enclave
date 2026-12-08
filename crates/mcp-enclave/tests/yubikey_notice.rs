@@ -1,12 +1,12 @@
 //! First-setup disclosure uses real safe CLI paths; no host installation or enrollment.
 use std::process::Command;
 
-const NOTICE: &str = depot_enclave::custody_notice::L3_ATTESTATION_NOTICE;
+const NOTICE: &str = mcp_enclave::custody_notice::L3_ATTESTATION_NOTICE;
 
 #[test]
 fn l3_setup_disclosure_keeps_json_stdout_parseable() {
     for profile in ["L1", "L2", "L3"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+        let output = Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
             .args(["--profile", profile, "--json", "deploy", "install", "--dry-run"])
             .output()
             .unwrap();
@@ -37,10 +37,10 @@ fn setup_notice_installer_literal_matches_shared_source() {
 fn disclosure_output_and_failure_are_bounded() {
     let mut out = Vec::new();
     for profile in ["L1", "L2", "invalid"] {
-        depot_enclave::custody_notice::write_for_profile(profile, &mut out).unwrap();
+        mcp_enclave::custody_notice::write_for_profile(profile, &mut out).unwrap();
     }
     assert!(out.is_empty());
-    depot_enclave::custody_notice::write_for_profile("l3", &mut out).unwrap();
+    mcp_enclave::custody_notice::write_for_profile("l3", &mut out).unwrap();
     assert_eq!(out, NOTICE.as_bytes());
     struct Broken;
     impl std::io::Write for Broken {
@@ -49,5 +49,5 @@ fn disclosure_output_and_failure_are_bounded() {
         }
         fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
     }
-    assert!(depot_enclave::custody_notice::write_for_profile("L3", &mut Broken).is_err());
+    assert!(mcp_enclave::custody_notice::write_for_profile("L3", &mut Broken).is_err());
 }

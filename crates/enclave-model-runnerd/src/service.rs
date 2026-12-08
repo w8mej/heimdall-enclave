@@ -412,6 +412,9 @@ struct State {
     // may already have advanced, so fail closed until daemon restart rather
     // than retrying an ambiguous append or silently losing its measurements.
     ssm_expiry_audit_fault: Option<Vec<WipeReport>>,
+    /// Reports of a power wipe's budgeted phase, journaled by the next
+    /// `Zeroize` (FS-701 §7.2; see [`RunnerService::wipe_unrecorded`]).
+    unrecorded_wipes: Vec<WipeReport>,
 }
 
 /// The service.
@@ -604,6 +607,27 @@ impl RunnerService {
         PendingWipe { service: self, registered, succeeded: false, fence_error }
     }
 
+    /// The budgeted phase of a power wipe (FS-701 §7.2): cancel, advance the
+    /// release fence and erase the engine's state, without journaling. A
+    /// journal line's full fsync alone can exceed the 1 ms CPU budget. The
+    /// reports wait for the next `Zeroize`, which journals them. Until that
+    /// succeeds the wipe stays unacknowledged, and its cleanup fault keeps
+    /// every captured release epoch invalid.
+    pub fn wipe_unrecorded(&self, t: ZeroizeTrigger) -> EnclaveResult<()> {
+        let mut pending = self.begin_wipe();
+        let _operation = self.operation.lock().map_err(|_| err!(EIO, "OPERATION_POISONED"))?;
+        let mut st = self.state.lock().map_err(|_| err!(EIO, "STATE_POISONED"))?;
+        let st = &mut *st;
+        if let Some(a) = st.adapter.as_mut() {
+            st.unrecorded_wipes.extend(wipe_engine_reports(&mut a.engine, t));
+        }
+        st.pending = None;
+        match pending.fence_error.take() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
     fn check_release(&self, epoch: Option<u64>) -> EnclaveResult<()> {
         if let Some(epoch) = epoch { self.release_fence.validate(epoch)?; }
         Ok(())
@@ -669,6 +693,7 @@ impl RunnerService {
                 _release_lock: release_lock,
                 release_fault: false,
                 ssm_expiry_audit_fault: None,
+                unrecorded_wipes: Vec::new(),
             }),
             weights,
             operation: Mutex::new(()),
@@ -1212,7 +1237,9 @@ impl RunnerService {
             let reports = match &req {
                 RunnerRequest::Zeroize(t) => {
                     st.pending = None;
-                    st.adapter.as_mut().map(|a| wipe_engine_reports(&mut a.engine, *t)).unwrap_or_default()
+                    let mut reports = std::mem::take(&mut st.unrecorded_wipes);
+                    reports.extend(st.adapter.as_mut().map(|a| wipe_engine_reports(&mut a.engine, *t)).unwrap_or_default());
+                    reports
                 }
                 RunnerRequest::Unbind => {
                     st.pending = None;
@@ -1289,19 +1316,17 @@ impl RunnerService {
                 if peer.uid != 0 && peer.uid != enclave_core::ipc::geteuid() {
                     fail!(EPERM, "WIPE_PEER_REJECTED");
                 }
-                let n = match st.adapter.as_mut() {
-                    Some(a) => {
-                        wipe_reports = wipe_engine_reports(&mut a.engine, t);
-                        wipe_reports.len() as u32
-                    }
-                    None => 0,
-                };
+                wipe_reports = std::mem::take(&mut st.unrecorded_wipes);
+                if let Some(a) = st.adapter.as_mut() {
+                    wipe_reports.extend(wipe_engine_reports(&mut a.engine, t));
+                }
                 st.pending = None;
-                RunnerResponse::Wiped(n)
+                RunnerResponse::Wiped(wipe_reports.len() as u32)
             }
             RunnerRequest::Unbind => {
+                wipe_reports = std::mem::take(&mut st.unrecorded_wipes);
                 if let Some(mut a) = st.adapter.take() {
-                    wipe_reports = wipe_engine_reports(&mut a.engine, ZeroizeTrigger::TaskExit);
+                    wipe_reports.extend(wipe_engine_reports(&mut a.engine, ZeroizeTrigger::TaskExit));
                 }
                 st.pending = None;
                 release_freed_memory();
@@ -3113,6 +3138,37 @@ mod ssm_lifecycle_tests {
         }
     }
 
+    fn thread_cpu_us() -> u64 {
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `ts` is a valid, writable timespec for the call.
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+        ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1_000
+    }
+
+    fn audit_lines(f: &Fixture) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(&f.audit).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_power_wipe_erases_within_budget_and_the_next_zeroize_journals_it() {
+        let f = Fixture::new();
+        for _ in 0..4 { let id = f.fork(); f.ingest(id); }
+        let before = audit_lines(&f).len();
+        let cpu = thread_cpu_us();
+        f.service.wipe_unrecorded(ZeroizeTrigger::SystemWillSleep).unwrap();
+        let cpu = thread_cpu_us() - cpu;
+        assert!(cpu < 1_000, "the budgeted phase took {cpu} µs of CPU");
+        assert_eq!(f.sessions(), 0, "erased before anything is recorded");
+        assert_eq!(audit_lines(&f).len(), before, "no journal line inside the budget");
+        assert!(f.service.cancel.load(std::sync::atomic::Ordering::Acquire), "unacknowledged until recorded");
+        let RunnerResponse::Wiped(n) = f.call(RunnerRequest::Zeroize(ZeroizeTrigger::SystemWillSleep)).unwrap() else { panic!() };
+        assert_eq!(n, 4);
+        let last = audit_lines(&f).pop().unwrap();
+        assert_eq!(last["payload"]["wipe_reports"]["reports"].as_array().unwrap().len(), 4);
+        assert!(!f.service.cancel.load(std::sync::atomic::Ordering::Acquire), "the journaled wipe acknowledges");
+        assert!(matches!(f.call(RunnerRequest::Zeroize(ZeroizeTrigger::TaskExit)).unwrap(), RunnerResponse::Wiped(0)), "reports are journaled once");
+    }
+
     #[test]
     fn f140_background_cleanup_survives_audit_fault_without_retrying_append() {
         let f = Fixture::new();
@@ -3478,8 +3534,12 @@ mod release_fence_tests {
             assert!(!service.cancel.load(Ordering::Acquire));
             assert_eq!(sessions(&service), 0);
             resume_tx.send(()).unwrap();
+            // The refusal names its reason before any reply byte is released;
+            // the stale success itself never crosses the actual wire.
+            let refused = receive(&mut stream);
+            assert!(matches!(refused, Reply::Err(_)), "no stale success may cross the actual wire: {refused:?}");
             let mut first = [0u8; 1];
-            assert_eq!(stream.read(&mut first).unwrap(), 0, "no stale success byte may cross the actual wire");
+            assert_eq!(stream.read(&mut first).unwrap(), 0, "nothing follows the refusal");
             drop(stream);
             drop(wire);
             session(&service);

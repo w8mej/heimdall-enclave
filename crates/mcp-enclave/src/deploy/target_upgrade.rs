@@ -59,7 +59,7 @@ fn fixed_plan(descriptor:&[u8],inventory:&[u8])->EnclaveResult<(DeploymentTarget
     if target.role!=DeploymentRole::ExistingUpgrade {fail!(EACCES,"UPGRADE_EXISTING_ROLE_REQUIRED");}
     let descriptor_sha256=hex::encode(Sha256::digest(descriptor));
     let plan=target_plan::describe(&target,&descriptor_sha256,inventory)?;
-    if !plan.missing_required_files.is_empty() {fail!(EINVAL,"UPGRADE_COMPLETE_PLAN_REQUIRED");}
+    if !plan.missing_required_files.is_empty() {fail!(EINVAL,"UPGRADE_COMPLETE_PLAN_REQUIRED","missing {:?}",plan.missing_required_files);}
     Ok((target,plan))
 }
 fn public_units(target:&DeploymentTarget,plan:&TargetInstallPlan)->EnclaveResult<Vec<UpgradeUnitDescriptor>> {

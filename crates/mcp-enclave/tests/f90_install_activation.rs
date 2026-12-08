@@ -1,8 +1,8 @@
 //! The verified embedded installer owns PF activation before bootstrap.
 //! No fallible second PF activation may happen after it reports success.
-use depot_enclave::deploy::install::run_install_with;
-use depot_enclave::deploy::scripts::DeployCtx;
-use depot_enclave::syscmd::Runner;
+use mcp_enclave::deploy::install::run_install_with;
+use mcp_enclave::deploy::scripts::DeployCtx;
+use mcp_enclave::syscmd::Runner;
 use std::cell::RefCell;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus, Output};

@@ -23,7 +23,9 @@
             "ea640c81661e57e622c1b2706e5b816340c480273050b6862c0990d2f0a75cd4"
           ],
           "name": "models",
-          "paths": ["models/*"],
+          "paths": [
+            "models/*"
+          ],
           "terminating": false,
           "threshold": 1
         }

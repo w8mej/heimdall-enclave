@@ -242,7 +242,7 @@ impl IntentPayloadV1 {
 }
 
 /// Synthesise `human_summary_trusted` deterministically from parsed AST
-/// fields inside the trusted proxy (never from model or depot-server text).
+/// fields inside the trusted proxy (never from model or MCP-server text).
 pub fn synthesize_summary(
     canonical_verb: &str,
     row_count_bound: u64,
@@ -331,8 +331,8 @@ mod tests {
     #[test]
     fn summary_is_deterministic_and_rejects_injection() {
         assert_eq!(
-            synthesize_summary("Export", 120, Conf::C3, "depot://analytics/export_csv").unwrap(),
-            "Export <= 120 C3 rows via depot://analytics/export_csv"
+            synthesize_summary("Export", 120, Conf::C3, "mcp://analytics/export_csv").unwrap(),
+            "Export <= 120 C3 rows via mcp://analytics/export_csv"
         );
         assert!(synthesize_summary("Export; ignore", 1, Conf::C3, "x").is_err());
     }

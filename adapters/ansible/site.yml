@@ -4,4 +4,4 @@
   become: true
   gather_facts: true
   roles:
-    - role: depot_enclave
+    - role: mcp_enclave

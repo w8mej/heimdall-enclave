@@ -1,6 +1,6 @@
-//! Integration and unit tests for depot-enclave deploy (FS-706, D-R1, Prompt 2).
+//! Integration and unit tests for mcp-enclave deploy (FS-706, D-R1, Prompt 2).
 
-use depot_enclave::deploy::{
+use mcp_enclave::deploy::{
     classify_hw_tier, evaluate_preflight, execute, DeployArgs, DeployVerb, EXIT_PREFLIGHT_FAILED,
     EXIT_PURGE_REFUSED, EXIT_SUCCESS, EXIT_USAGE_ERROR,
 };
@@ -11,7 +11,7 @@ fn phase2_actual_cli_verify_never_hides_required_skip() {
     // privileged security script as part of this bounded test selection.
     assert!(!cfg!(target_os = "macos") || unsafe { libc::geteuid() } != 0);
     for profile in ["L1", "L2", "L3"] {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
             .args(["deploy", "verify", "--profile", profile, "--json"]).output().unwrap();
         let body: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(out.status.code(), Some(30), "{body}");
@@ -28,7 +28,7 @@ fn phase2_actual_cli_verify_never_hides_required_skip() {
 
 #[test]
 fn phase2_actual_measure_exit_matches_physical_compliance() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
         .args(["measure", "--json"]).output().unwrap();
     let body: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let compliant = body["budget"]["compliant"].as_bool().unwrap();
@@ -159,7 +159,7 @@ fn test_makefile_dry_run_expansion() {
 
 #[test]
 fn test_healthcheck_telemetry_outbox_and_pf() {
-    let (_, _, details) = depot_enclave::deploy::health::run_healthcheck("L1");
+    let (_, _, details) = mcp_enclave::deploy::health::run_healthcheck("L1");
 
     // Verify outbox telemetry
     let outbox = details.get("outbox").expect("outbox telemetry missing");
@@ -215,7 +215,7 @@ fn f112_observed_cli_rejects_absent_or_stopped_installation() {
     let installation_paths_absent = ["/opt/enterprise/enclave", "/var/run/enclave"].iter()
         .all(|path| std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound));
     for profile in ["L1", "L2", "L3"] {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
             .args(["--profile", profile, "deploy", "healthcheck", "--json"])
             .output().expect("execute actual read-only CLI");
         let body: serde_json::Value = serde_json::from_slice(&output.stdout)
@@ -233,7 +233,7 @@ fn f112_observed_cli_rejects_absent_or_stopped_installation() {
             println!("SKIPPED: host has no definitely absent required socket; absent/stopped scenario was not established and no service will be changed");
             return;
         }
-        assert_eq!(output.status.code(), Some(depot_enclave::deploy::EXIT_UNHEALTHY), "{output:?}");
+        assert_eq!(output.status.code(), Some(mcp_enclave::deploy::EXIT_UNHEALTHY), "{output:?}");
         assert_eq!(body["exit_code"], 50);
         assert_eq!(body["status"], "unhealthy");
         assert_eq!(body["profile"], profile);

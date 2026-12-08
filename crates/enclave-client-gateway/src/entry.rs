@@ -87,7 +87,7 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
     println!("gateway ready; dev_same_uid={}",args.dev_same_uid);
     let result=ipc::serve_with_authenticator::<SensitiveGatewayRequest,ServingResponse,_,_>(
         listener,Arc::new(move|peer:&PeerCredentials|authenticate.authenticate_connection(peer)),
-        ipc::ServeLimits {max_per_uid:8,..Default::default()},Arc::new(ipc::ServeStats::default()),
+        ipc::ServeLimits {max_per_uid:8,held_peer_uid:None,..Default::default()},Arc::new(ipc::ServeStats::default()),
         Arc::new(move|peer:&PeerCredentials,request|handler.handle_sensitive_request(peer,request).map(ServingResponse)),stop.clone());
     stop.store(true,std::sync::atomic::Ordering::SeqCst);
     let revoke=gateway.revoke();

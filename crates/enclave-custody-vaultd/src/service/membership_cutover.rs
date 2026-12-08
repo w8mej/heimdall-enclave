@@ -658,7 +658,7 @@ fn member_intent(
         profile: p.profile,
         data_class: Some(enclave_core::label::Conf::C4),
         spiffe_id: DaemonId::CustodyVault.spiffe_id(),
-        tool_name: "depot://custody/add_backup".into(),
+        tool_name: "mcp://custody/add_backup".into(),
         target_namespace: Some("custody.membership".into()),
         human_summary_trusted: Some(format!(
             "Authorize exact independent {} credential and unchanged content-key pool",
@@ -2623,7 +2623,7 @@ fn renewal_intent(
         plan_sha256: plan,
         member_index: index,
     })?;
-    intent.tool_name = "depot://custody/renew_membership".into();
+    intent.tool_name = "mcp://custody/renew_membership".into();
     intent.human_summary_trusted=Some(format!("Renew exact {} member authority; preserve both credentials, all wrappers and stored content",if index==0 {"primary"}else{"backup"}));
     intent.arguments_jcs_sha256 = Some(hex::encode(Sha256::digest(&args)));
     intent.canonical_arguments_blake3 = blake3::hash(&args).to_hex().to_string();

@@ -4,12 +4,11 @@
 Checks reconstructed upstream bytes, inventory, license identities and unchanged
 locked dependency versions. This does not replace compilation or crypto tests.
 """
-
 import hashlib
 import json
+from pathlib import Path
 import re
 import subprocess
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor/p3-util"
@@ -56,18 +55,8 @@ for name, sha in {
 }.items():
     assert digest((VENDOR / name).read_bytes()) == sha, name
 old = subprocess.check_output(
-    ["git", "-C", str(ROOT), "show", BASELINE + ":Cargo.lock"], text=True
-)
+    ["git", "-C", str(ROOT), "show", BASELINE + ":Cargo.lock"], text=True)
 assert versions(old) == versions((ROOT / "Cargo.lock").read_text())
-print(
-    json.dumps(
-        {
-            "status": "PASS",
-            "scope": __doc__.strip(),
-            "upstream_archive_sha256": SHA,
-            "original_files": len(manifest["original_files_sha256"]),
-            "unchanged_locked_package_versions": len(versions(old)),
-        },
-        indent=2,
-    )
-)
+print(json.dumps({"status": "PASS", "scope": __doc__.strip(),
+                  "upstream_archive_sha256": SHA, "original_files": len(manifest["original_files_sha256"]),
+                  "unchanged_locked_package_versions": len(versions(old))}, indent=2))

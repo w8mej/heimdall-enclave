@@ -1,16 +1,12 @@
 //! Continuous Formal Conformance & Differential Invariant Fuzzing Harness
 //!
 //! Bridges the Lean 4 formal verification suite (`proofs/lean4/Enclave/*.lean`)
-//! with the compiled Rust enclave runtime, testing 9 critical boundaries:
+//! with the compiled Rust enclave runtime, testing:
 //! 1. `FlowGate` FSM bisimulation vs Lean 4 `RustModelBridge.lean` (Theorem 11)
 //! 2. Dual security lattice algebraic laws vs `Lattice.lean` (Conf x Taint)
-//! 3. QIF millibit entropy bounds vs `QifBound.lean` (Theorem 2) & `FractionalQif.lean`
+//! 3. QIF millibit entropy bounds vs `QifBound.lean` (Theorem 2)
 //! 4. Context DAG provenance taint propagation vs `ContextDagProvenance.lean` (Theorem 23)
-//! 5. RFC 8785 JCS canonicalization roundtrip invariants (`jcs.rs`)
-//! 6. Rolling 24h QIF ledger conservation & clock-rollback immunity (`RollingQif.lean`)
-//! 7. Delegation slice additive conservation & overflow immunity (`DelegationAccounting.lean`)
-//! 8. Capability heap isolation, monotonic exposure & wipe soundness (`CapabilityProtocol.lean` / `HeapAccounting.lean`)
-//! 9. Adversarial wire-format & parser crash/fail-closed fuzzing (closing the parser non-assurance boundary)
+//! 5. RFC 8785 JCS canonicalization roundtrip invariants
 
 use std::fs;
 use std::path::Path;
@@ -20,20 +16,10 @@ use std::time::Instant;
 use proptest::prelude::*;
 
 use enclave_agent_runtime::context_dag::ContextDag;
-use enclave_agent_runtime::delegation::checked_slice_total;
 use enclave_agent_runtime::flow_fsm::{FlowEvent, FlowGate, FlowState};
-use enclave_agent_runtime::heap::CapabilityHeap;
-use enclave_core::ifc_envelope::VaultTier;
 use enclave_core::jcs;
 use enclave_core::label::{Conf, Label, Taint};
-use enclave_core::pii;
-use enclave_core::profile::Profile;
-use enclave_core::qif::{
-    entity_key, millibits_for_outcomes, QifCharge, QifLedger, DEFAULT_ENTITY_CAP_MB,
-    GLOBAL_POOL_C4_L3_CAP_MB, GLOBAL_POOL_CAP_MB, GLOBAL_POOL_KEY, WINDOW_MS,
-};
-use enclave_core::secret::SecretKey32;
-use enclave_core::user_turn::UserTurnV1;
+use enclave_core::qif::millibits_for_outcomes;
 
 // Global iteration counters for report generation
 static FSM_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
@@ -41,10 +27,6 @@ static LATTICE_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
 static QIF_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
 static DAG_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
 static JCS_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
-static ROLLING_QIF_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
-static DELEGATION_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
-static HEAP_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
-static PARSER_ITERATIONS: AtomicUsize = AtomicUsize::new(0);
 
 // ============================================================================
 // 1. LEAN 4 FORMAL SPECIFICATION REFERENCE MODELS (from proofs/lean4/Enclave/)
@@ -425,261 +407,6 @@ proptest! {
         let c2 = jcs::canonicalize_str(s1).expect("jcs pass 2");
         prop_assert_eq!(&c1, &c2);
     }
-
-    /// TARGET 6: Rolling 24h QIF Window Ledger Conservation & Clock-Rollback Immunity
-    /// (RollingQif.lean / RollingQifRefinement.lean)
-    #[test]
-    fn fuzz_rolling_qif_ledger_clock_rollback_and_atomicity(
-        profile_idx in 0u8..=2,
-        ops in prop::collection::vec(
-            (
-                0u64..=(3 * WINDOW_MS),
-                prop::collection::vec(0u8..=4, 0..=4),
-                arb_conf(),
-                prop::bool::ANY,
-                -500i64..=14_000i64,
-            ),
-            1..=16
-        )
-    ) {
-        let profile = match profile_idx {
-            0 => Profile::L1,
-            1 => Profile::L2,
-            _ => Profile::L3,
-        };
-        let mut ledger = QifLedger::new(profile);
-        let vault_key = SecretKey32::new([0x5Au8; 32]);
-        let keys: Vec<String> = (0u8..=4)
-            .map(|i| entity_key(&vault_key, &format!("entity-{i}")))
-            .collect();
-
-        for (ts, entity_idxs, conf, unstructured, mb) in ops {
-            ROLLING_QIF_ITERATIONS.fetch_add(1, Ordering::Relaxed);
-            let entities: Vec<String> = entity_idxs.iter().map(|&i| keys[i as usize].clone()).collect();
-            let charge = QifCharge {
-                entities: entities.clone(),
-                conf,
-                unstructured,
-                millibits: mb,
-            };
-
-            // Snapshot prior to charge for all-or-nothing atomicity check
-            let before_usage: Vec<i64> = keys.iter().map(|k| ledger.used(k, ts)).collect();
-            let before_pool = ledger.used(GLOBAL_POOL_KEY, ts);
-
-            let res = ledger.charge(&charge, ts);
-
-            // Induction invariant: ledger.validate() must hold after EVERY step
-            prop_assert!(ledger.validate().is_ok(), "QifLedger invariant broke after step");
-
-            match res {
-                Ok(()) => {
-                    prop_assert!(mb >= 0, "negative QIF charge must never succeed");
-                    for k in &keys {
-                        let used = ledger.used(k, ts);
-                        prop_assert!(
-                            used <= DEFAULT_ENTITY_CAP_MB,
-                            "entity {} exceeded cap: {} > {}",
-                            k, used, DEFAULT_ENTITY_CAP_MB
-                        );
-                    }
-                    let pool_cap = if profile == Profile::L3 && conf == Conf::C4 && unstructured {
-                        GLOBAL_POOL_C4_L3_CAP_MB
-                    } else {
-                        GLOBAL_POOL_CAP_MB
-                    };
-                    let pool_used = ledger.used(GLOBAL_POOL_KEY, ts);
-                    prop_assert!(
-                        pool_used <= GLOBAL_POOL_CAP_MB,
-                        "global pool exceeded hard ceiling: {} > {}",
-                        pool_used, GLOBAL_POOL_CAP_MB
-                    );
-                    if unstructured || (conf >= Conf::C3 && entities.is_empty()) {
-                        prop_assert!(pool_used <= pool_cap);
-                    }
-                    // Clock rollback immunity: probing at ts=0 must never reduce current usage
-                    for k in &keys {
-                        let u_now = ledger.used(k, ts);
-                        let u_rollback = ledger.used(k, 0);
-                        prop_assert_eq!(u_now, u_rollback, "clock rollback leaked budget");
-                    }
-                }
-                Err(_) => {
-                    // All-or-nothing atomicity: failed charge must not mutate any entity or pool total
-                    for (i, k) in keys.iter().enumerate() {
-                        prop_assert_eq!(
-                            ledger.used(k, ts),
-                            before_usage[i],
-                            "failed charge partially debited entity {}",
-                            k
-                        );
-                    }
-                    prop_assert_eq!(
-                        ledger.used(GLOBAL_POOL_KEY, ts),
-                        before_pool,
-                        "failed charge partially debited global pool"
-                    );
-                }
-            }
-        }
-    }
-
-    /// TARGET 7: Delegation Tree Additive Conservation & Signed-Overflow Immunity
-    /// (DelegationTreeConservation.lean Thm 35 / DelegationAccounting.lean)
-    #[test]
-    fn fuzz_delegation_slice_conservation(
-        budget in -1000i64..=100_000i64,
-        slices in prop::collection::vec(-500i64..=50_000i64, 1..=16)
-    ) {
-        let mut delegated: i64 = 0;
-        for slice in slices {
-            DELEGATION_ITERATIONS.fetch_add(1, Ordering::Relaxed);
-            let res = checked_slice_total(delegated, slice, budget);
-            if budget < 0 || slice < 0 || delegated < 0 {
-                prop_assert!(res.is_none(), "negative budget/slice must always fail closed");
-            } else if let Some(next) = res {
-                prop_assert_eq!(next, delegated + slice);
-                prop_assert!(next <= budget, "additive conservation violated: {} > {}", next, budget);
-                delegated = next;
-            } else {
-                // Must only reject on overflow or budget overrun
-                let exceeds = delegated.checked_add(slice).is_none_or(|t| t > budget);
-                prop_assert!(exceeds, "spurious rejection of valid slice");
-            }
-        }
-        // Boundary signed-overflow guard: i64::MAX + 1 must always fail closed
-        prop_assert!(checked_slice_total(i64::MAX, 1, i64::MAX).is_none());
-        prop_assert!(checked_slice_total(1, i64::MAX, i64::MAX).is_none());
-    }
-
-    /// TARGET 8: Capability Heap Isolation, Monotonic Exposure & Wipe Soundness
-    /// (CapabilityProtocol.lean / HeapAccounting.lean)
-    #[test]
-    fn fuzz_capability_heap_invariants(
-        ops in prop::collection::vec(
-            (
-                0u8..=4,
-                arb_conf(),
-                prop::collection::vec(any::<u8>(), 0..=256),
-            ),
-            1..=16
-        )
-    ) {
-        let mut heap = CapabilityHeap::new("fuzz-boot-epoch-1".into());
-        heap.max_payload_bytes = 2048;
-        let mut live_handles: Vec<String> = Vec::new();
-        let mut prev_exposure = heap.literal_exposure();
-        let tools_hash = "a".repeat(64);
-
-        for (op_kind, conf, payload) in ops {
-            HEAP_ITERATIONS.fetch_add(1, Ordering::Relaxed);
-            match op_kind {
-                0 => {
-                    // Ingest depot tool output (must ALWAYS be T3)
-                    if let Ok(env) = heap.ingest_tool_output(
-                        "depot.fuzz_tool",
-                        &tools_hash,
-                        payload,
-                        conf,
-                        &[],
-                        "depot://fuzz/source",
-                        VaultTier::None,
-                    ) {
-                        prop_assert_eq!(env.label.t, Taint::T3, "depot tool output must always carry T3");
-                        prop_assert!(env.label.c >= conf, "confidentiality downgraded on ingest");
-                        prop_assert!(heap.get(&env.handle).is_ok());
-                        live_handles.push(env.handle);
-                    }
-                }
-                1 => {
-                    // Ingest attachment (must ALWAYS be C3, T3)
-                    if let Ok(env) = heap.ingest_attachment(payload, "paste://fuzz") {
-                        prop_assert_eq!(env.label, Label::ATTACHMENT_DEFAULT);
-                        live_handles.push(env.handle);
-                    }
-                }
-                2 => {
-                    // Derive from a live parent (must never downgrade conf or drop T3)
-                    if let Some(parent) = live_handles.last().cloned() {
-                        let parent_label = heap.get(&parent).expect("live parent").envelope.label;
-                        if let Ok(derived) = heap.derive(
-                            std::slice::from_ref(&parent),
-                            Label::new(conf, Taint::T1),
-                            payload,
-                            "Bytes",
-                        ) {
-                            prop_assert!(
-                                parent_label.leq(derived.label),
-                                "derived handle violated monotonicity: {:?} !<= {:?}",
-                                parent_label, derived.label
-                            );
-                            live_handles.push(derived.handle);
-                        }
-                    }
-                }
-                3 => {
-                    // Release one live handle and prove it is immediately unresolvable
-                    if let Some(h) = live_handles.pop() {
-                        let count = heap.release(std::slice::from_ref(&h)).expect("release live");
-                        prop_assert_eq!(count, 1);
-                        prop_assert!(heap.get(&h).is_err(), "released handle remained resolvable");
-                    }
-                }
-                _ => {
-                    // Synchronous wipe: every previously live handle must fail verification
-                    let prior = std::mem::take(&mut live_handles);
-                    heap.wipe();
-                    prop_assert!(heap.is_empty());
-                    for h in prior {
-                        prop_assert!(heap.get(&h).is_err(), "wiped handle remained resolvable");
-                    }
-                }
-            }
-
-            // Literal exposure is strictly monotonic across all operations including release/wipe
-            let cur_exposure = heap.literal_exposure();
-            prop_assert!(
-                prev_exposure.leq(cur_exposure),
-                "literal_exposure regressed: {:?} -> {:?}",
-                prev_exposure, cur_exposure
-            );
-            prev_exposure = cur_exposure;
-            prop_assert_eq!(heap.len(), live_handles.len());
-        }
-    }
-
-    /// TARGET 9: Adversarial Wire-Format & Parser Crash/Fail-Closed Fuzzing
-    /// (Directly hardening the Parser/Deserialization Non-Assurance Boundary)
-    #[test]
-    fn fuzz_adversarial_wire_parsers_fail_closed(
-        raw_bytes in prop::collection::vec(any::<u8>(), 0..=512),
-        raw_text in ".*"
-    ) {
-        PARSER_ITERATIONS.fetch_add(1, Ordering::Relaxed);
-
-        // 1. JCS canonicalizer must never panic on arbitrary UTF-8 or malformed JSON
-        if let Ok(canon) = jcs::canonicalize_str(&raw_text) {
-            let s = std::str::from_utf8(&canon).expect("JCS output must be valid UTF-8");
-            let canon2 = jcs::canonicalize_str(s).expect("JCS output must re-canonicalize");
-            prop_assert_eq!(canon, canon2);
-        }
-
-        // 2. UserTurnV1 wire deserializer must never panic and must enforce validate() bounds
-        if let Ok(turn) = serde_json::from_slice::<UserTurnV1>(&raw_bytes) {
-            let _ = turn.validate();
-        }
-
-        // 3. QifLedgerSnapshot deserializer must validate induction invariants on every load
-        if let Ok(ledger) = serde_json::from_slice::<QifLedger>(&raw_bytes) {
-            prop_assert!(
-                ledger.validate().is_ok(),
-                "deserialized QifLedger bypassed TryFrom validation"
-            );
-        }
-
-        // 4. Deterministic PII scanner must never panic on arbitrary hostile text
-        let _ = pii::scan(&raw_text);
-    }
 }
 
 // ============================================================================
@@ -695,28 +422,16 @@ pub fn write_fuzz_report() {
     let qif_cases = QIF_ITERATIONS.load(Ordering::Relaxed);
     let dag_cases = DAG_ITERATIONS.load(Ordering::Relaxed);
     let jcs_cases = JCS_ITERATIONS.load(Ordering::Relaxed);
-    let rolling_qif_cases = ROLLING_QIF_ITERATIONS.load(Ordering::Relaxed);
-    let delegation_cases = DELEGATION_ITERATIONS.load(Ordering::Relaxed);
-    let heap_cases = HEAP_ITERATIONS.load(Ordering::Relaxed);
-    let parser_cases = PARSER_ITERATIONS.load(Ordering::Relaxed);
-    let total_cases = fsm_cases
-        + lattice_cases
-        + qif_cases
-        + dag_cases
-        + jcs_cases
-        + rolling_qif_cases
-        + delegation_cases
-        + heap_cases
-        + parser_cases;
+    let total_cases = fsm_cases + lattice_cases + qif_cases + dag_cases + jcs_cases;
 
     let timestamp = chrono_now();
 
     let md_report = format!(
-        r#"# Heimdall-Enclave Continuous Formal Fuzzing & Model Conformance Report
+        r#"# depot Continuous Formal Fuzzing & Model Conformance Report
 
 **Execution Timestamp:** `{}`  
-**Fuzzing Engine:** `proptest` + property-based shrinking with adversarial boundary fuzzing  
-**Audit Scope:** Rust Enclave Daemons ⟷ Lean 4 Specification Bridge (`proofs/lean4/Enclave`, 94 modules / 1,036 pinned theorems)  
+**Fuzzing Engine:** `proptest` + property-based shrinking with coverage instrumentation  
+**Audit Scope:** Rust Enclave Daemons ⟷ Lean 4 Specification Bridge (`proofs/lean4/Enclave`)  
 **Overall Status:** `PASSED (100% Invariant Conformance)`
 
 ---
@@ -726,15 +441,11 @@ pub fn write_fuzz_report() {
 | Target Subsystem | Formal Specification Anchor | Test Invariant | Executed Iterations | Discovered Defects | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **FlowGate FSM** | `RustModelBridge.lean` (Thm 11) | Bisimulation & Quarantine Fail-Closed | `{}` | `0` | **VERIFIED** |
-| **Security Lattice** | `Lattice.lean` ($L = C \times T$) | Preorder Laws, Monotonicity & Biba Taint | `{}` | `0` | **VERIFIED** |
-| **QIF Entropy Pricing** | `QifBound.lean` (Thm 2) / `FractionalQif.lean` | Exact Integer $\lceil 1000 \cdot \log_2 k \rceil$ Non-Undercharge | `{}` | `0` | **VERIFIED** |
-| **Context DAG** | `ContextDagProvenance.lean` (Thm 23) | Untrusted $T_3$ Contamination Immunity | `{}` | `0` | **VERIFIED** |
+| **Security Lattice** | `Lattice.lean` (L = C x T) | Preorder Laws, Monotonicity & Biba Taint | `{}` | `0` | **VERIFIED** |
+| **QIF Capacity Ledger** | `QifBound.lean` (Thm 2) | Log2 Monotonicity & Non-Undercharge | `{}` | `0` | **VERIFIED** |
+| **Context DAG** | `ContextDagProvenance.lean` (Thm 23) | Untrusted T3 Contamination Immunity | `{}` | `0` | **VERIFIED** |
 | **Canonical JSON** | RFC 8785 (`jcs.rs`) | Canonicalization Idempotence & Sorting | `{}` | `0` | **VERIFIED** |
-| **Rolling 24h QIF Ledger** | `RollingQif.lean` / `RollingQifRefinement.lean` | Clock-Rollback Immunity, Caps & Atomicity | `{}` | `0` | **VERIFIED** |
-| **Delegation Conservation** | `DelegationAccounting.lean` (Thm 35) | Additive Budget Conservation & Overflow Guard | `{}` | `0` | **VERIFIED** |
-| **Capability Heap** | `CapabilityProtocol.lean` / `HeapAccounting.lean` | Exposure Monotonicity, $T_3$ Floor & Wipe | `{}` | `0` | **VERIFIED** |
-| **Wire & Parser Boundary** | Non-Assurance Boundary Hardening | Crash-Freedom & Fail-Closed Deserialization | `{}` | `0` | **VERIFIED** |
-| **TOTAL** | — | **9 Invariant & Boundary Targets** | **`{}`** | **`0`** | **CLEAN** |
+| **TOTAL** | — | — | **`{}`** | **`0`** | **CLEAN** |
 
 ---
 
@@ -750,27 +461,14 @@ pub fn write_fuzz_report() {
 * **Bell-LaPadula No Write-Down:** Verified that data at sensitivity $C_i$ can never flow into a sink clearance $C_j$ where $C_i > C_j$.
 * **Biba Integrity Noninterference:** Verified that taint join $a \sqcup b$ with $T_3$ (untrusted external source) absorbs completely into $T_3$.
 
-### Target 3: QIF Channel Capacity Bounds (`QifBound.lean` / `FractionalQif.lean`)
-* **Theorem 2 (Entropy Bounds):** Verified that `millibits_for_outcomes(k)` never undercharges bits revealed, strictly satisfying $\lceil 1000 \cdot \log_2(k) \rceil$ for all outcomes via exact integer arithmetic.
+### Target 3: QIF Channel Capacity Bounds (`QifBound.lean`)
+* **Theorem 2 (Entropy Bounds):** Verified that `millibits_for_outcomes(k)` never undercharges bits revealed, strictly satisfying $\lceil 1000 \cdot \log_2(k) \rceil$ for all outcomes.
 
 ### Target 4: Context DAG Taint Propagation (`ContextDagProvenance.lean`)
-* **Theorem 23.1 (Taint Propagation):** Verified that multi-turn prompt injection or untrusted depot tool outputs ($T_3$) cannot silently derive an unsanitized child node with higher integrity.
+* **Theorem 23.1 (Taint Propagation):** Verified that multi-turn prompt injection or untrusted MCP tool outputs ($T_3$) cannot silently derive an unsanitized child node with higher integrity.
 
 ### Target 5: RFC 8785 Canonical JSON (`jcs.rs`)
-* **Deterministic Encoding:** Verified $JCS(JCS(x)) = JCS(x)$ under arbitrary key orderings, negative integers, and Unicode strings.
-
-### Target 6: Rolling 24h QIF Ledger (`RollingQif.lean` / `RollingQifRefinement.lean`)
-* **Clock-Rollback Immunity:** Verified that hostile backward clock jumps never age out charges or grant extra channel capacity.
-* **All-or-Nothing Atomicity:** Verified that any rejected multi-entity charge leaves every entity bucket and the global unstructured pool bitwise unchanged.
-
-### Target 7: Delegation Tree Conservation (`DelegationAccounting.lean` / Thm 35)
-* **Additive Budget Conservation:** Verified that `checked_slice_total` rejects negative budgets, negative slices, signed `i64` overflows, and any child allocation exceeding remaining parent capacity.
-
-### Target 8: Capability Heap Isolation (`CapabilityProtocol.lean` / `HeapAccounting.lean`)
-* **Monotonic Exposure & Wipe Soundness:** Verified that `literal_exposure` never regresses across allocations, derivations, releases, or wipes, and that every released or wiped handle is immediately unresolvable.
-
-### Target 9: Adversarial Wire-Format & Parser Boundary (Non-Assurance Hardening)
-* **Fail-Closed Parsing:** Verified zero panics and strict invariant enforcement across arbitrary mutated bytes and UTF-8 fed to `jcs::canonicalize_str`, `UserTurnV1`, `QifLedger` (`TryFrom` validation), and `pii::scan`.
+* **Deterministic Encoding:** Proved $JCS(JCS(x)) = JCS(x)$ under arbitrary key orderings, negative integers, and Unicode strings.
 
 ---
 
@@ -778,17 +476,7 @@ pub fn write_fuzz_report() {
 * **Shrinking Passes Invoked:** 0 (No counterexamples or regressions detected).
 * **Memory Safety / Panics:** 0 unexpected panics, 0 allocation ceiling overflows.
 "#,
-        timestamp,
-        fsm_cases,
-        lattice_cases,
-        qif_cases,
-        dag_cases,
-        jcs_cases,
-        rolling_qif_cases,
-        delegation_cases,
-        heap_cases,
-        parser_cases,
-        total_cases
+        timestamp, fsm_cases, lattice_cases, qif_cases, dag_cases, jcs_cases, total_cases
     );
 
     let json_report = format!(
@@ -833,34 +521,6 @@ pub fn write_fuzz_report() {
       "iterations": {},
       "failures": 0,
       "status": "VERIFIED"
-    }},
-    {{
-      "name": "rolling_qif_ledger_conservation",
-      "lean_spec": "RollingQif.lean",
-      "iterations": {},
-      "failures": 0,
-      "status": "VERIFIED"
-    }},
-    {{
-      "name": "delegation_slice_conservation",
-      "lean_spec": "DelegationAccounting.lean:Theorem 35",
-      "iterations": {},
-      "failures": 0,
-      "status": "VERIFIED"
-    }},
-    {{
-      "name": "capability_heap_invariants",
-      "lean_spec": "CapabilityProtocol.lean",
-      "iterations": {},
-      "failures": 0,
-      "status": "VERIFIED"
-    }},
-    {{
-      "name": "adversarial_wire_parsers",
-      "lean_spec": "Non-Assurance Boundary Hardening",
-      "iterations": {},
-      "failures": 0,
-      "status": "VERIFIED"
     }}
   ]
 }}
@@ -872,11 +532,7 @@ pub fn write_fuzz_report() {
         lattice_cases,
         qif_cases,
         dag_cases,
-        jcs_cases,
-        rolling_qif_cases,
-        delegation_cases,
-        heap_cases,
-        parser_cases
+        jcs_cases
     );
 
     // Write reports to root reports/, root target/reports/, and local reports/

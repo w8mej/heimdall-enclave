@@ -22,7 +22,10 @@
       "const": "cbor"
     },
     "profile": {
-      "enum": [2, 3]
+      "enum": [
+        2,
+        3
+      ]
     },
     "public_inputs": {
       "type": "object",
@@ -139,14 +142,19 @@
         }
       },
       "then": {
-        "required": ["cohort_size", "heartbeat"],
+        "required": [
+          "cohort_size",
+          "heartbeat"
+        ],
         "properties": {
           "padded_frame_bytes": {
             "const": 327680
           }
         },
         "not": {
-          "required": ["hardware_batch_anchor_sigs"]
+          "required": [
+            "hardware_batch_anchor_sigs"
+          ]
         }
       }
     },
@@ -159,7 +167,9 @@
         }
       },
       "then": {
-        "required": ["hardware_batch_anchor_sigs"]
+        "required": [
+          "hardware_batch_anchor_sigs"
+        ]
       }
     }
   ]

@@ -2,14 +2,24 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://depot.invalid/schemas/enclave-lock.schema.json",
   "title": "enclave.lock.toml (parsed)",
-  "description": "Pins daemon ceilings, TUF roles, artifacts and depot tool-schema digests (FS-701 \u00a73.3, FS-702 \u00a73.2, FS-704 \u00a74.2).",
+  "description": "Pins daemon ceilings, TUF roles, artifacts and MCP tool-schema digests (FS-701 \u00a73.3, FS-702 \u00a73.2, FS-704 \u00a74.2).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["lock", "budget", "daemons", "tuf", "artifacts", "depot_tools"],
+  "required": [
+    "lock",
+    "budget",
+    "daemons",
+    "tuf",
+    "artifacts",
+    "mcp_tools"
+  ],
   "properties": {
     "lock": {
       "type": "object",
-      "required": ["version", "generated"],
+      "required": [
+        "version",
+        "generated"
+      ],
       "properties": {
         "version": {
           "const": 1
@@ -22,7 +32,11 @@
     "budget": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["uid_702_705_mib", "steady_state_mib", "active_prompt_mib"],
+      "required": [
+        "uid_702_705_mib",
+        "steady_state_mib",
+        "active_prompt_mib"
+      ],
       "properties": {
         "uid_702_705_mib": {
           "const": 152
@@ -42,10 +56,22 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["uid", "name", "memory_limit_mib", "plist", "allow_jit"],
+        "required": [
+          "uid",
+          "name",
+          "memory_limit_mib",
+          "plist",
+          "allow_jit"
+        ],
         "properties": {
           "uid": {
-            "enum": [701, 702, 703, 704, 705]
+            "enum": [
+              701,
+              702,
+              703,
+              704,
+              705
+            ]
           },
           "name": {
             "type": "string"
@@ -71,12 +97,20 @@
     "tuf": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["roles", "hashes"],
+      "required": [
+        "roles",
+        "hashes"
+      ],
       "properties": {
         "roles": {
           "type": "array",
           "items": {
-            "enum": ["root", "timestamp", "snapshot", "targets"]
+            "enum": [
+              "root",
+              "timestamp",
+              "snapshot",
+              "targets"
+            ]
           },
           "minItems": 4,
           "maxItems": 4,
@@ -85,7 +119,10 @@
         "hashes": {
           "type": "array",
           "items": {
-            "enum": ["blake3", "sha256"]
+            "enum": [
+              "blake3",
+              "sha256"
+            ]
           },
           "minItems": 2,
           "uniqueItems": true
@@ -130,10 +167,18 @@
             "pattern": "^[0-9a-f]{64}$"
           },
           "classification": {
-            "enum": ["public_l1", "internal_l2", "restricted_l3"]
+            "enum": [
+              "public_l1",
+              "internal_l2",
+              "restricted_l3"
+            ]
           },
           "jurisdiction_shard": {
-            "enum": ["EU", "US", "APAC"]
+            "enum": [
+              "EU",
+              "US",
+              "APAC"
+            ]
           },
           "lazy_fuse_t": {
             "type": "boolean"
@@ -150,7 +195,9 @@
                   "const": true
                 }
               },
-              "required": ["lazy_fuse_t"]
+              "required": [
+                "lazy_fuse_t"
+              ]
             },
             "then": {
               "properties": {
@@ -163,12 +210,15 @@
         ]
       }
     },
-    "depot_tools": {
+    "mcp_tools": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["server", "tools_list_blake3"],
+        "required": [
+          "server",
+          "tools_list_blake3"
+        ],
         "properties": {
           "server": {
             "type": "string"
@@ -188,7 +238,10 @@
     "license_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["spdx_id", "allow_p2p_seeding"],
+      "required": [
+        "spdx_id",
+        "allow_p2p_seeding"
+      ],
       "properties": {
         "spdx_id": {
           "type": "string",

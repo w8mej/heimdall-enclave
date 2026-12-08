@@ -267,6 +267,11 @@ struct State {
     seq: RpcSequencer,
     journal: Option<AuditJournal>,
     outbox: PathBuf,
+    /// Leases for the current request's guarded closure, by BLAKE3 root,
+    /// obtained before State was locked. Custody authenticates every request
+    /// against CAS's host config, so a custody RPC under State deadlocks
+    /// until custody's IPC timeout. Cleared when the request ends.
+    preleased: std::collections::BTreeMap<String,enclave_crypto::namespace::CasKeyLease>,
 }
 
 #[derive(Debug, Clone)]
@@ -291,6 +296,133 @@ struct DownloadPlan {
     config: DownloadTransport,
     missing: Vec<DownloadArtifact>,
     leases:Vec<enclave_crypto::namespace::CasKeyLease>,
+    /// The wrapped key behind each of `leases`, to renew it.
+    renewals:Vec<enclave_crypto::namespace::WrappedNamespaceKey>,
+    /// The BLAKE3 root each of `leases` releases.
+    lease_roots:Vec<String>,
+}
+
+/// Store subdirectory for resumable L2 download prefixes (ciphertext only).
+const RESUME_DIR: &str = "download-resume";
+
+/// Renew a custody release this many seconds before its lease expires.
+/// Custody leases last at most 60 s; a download takes as long as the seed's
+/// paced transfer (FS-703 §3.5: at L2 the namespace lease refreshes).
+const LEASE_RENEW_MARGIN_S: i64 = 20;
+/// Longest interval between custody revalidations of a lease during one
+/// download (each is a verified IPC round trip). Revocation in custody is
+/// seen within this bound, and again at publication.
+const LEASE_REVALIDATE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Re-obtain `wrapped`'s release when `lease` is about to expire. The key
+/// must be the same one already in use; custody issues a fresh lease.
+fn renew_lease(provider:&dyn crate::transport::custody::NamespaceCustody,wrapped:&enclave_crypto::namespace::WrappedNamespaceKey,
+    key:&enclave_core::secret::SecretKey32,lease:&mut enclave_crypto::namespace::CasKeyLease)->EnclaveResult<()> {
+    if lease.expires_unix.saturating_sub(enclave_crypto::time::now_unix())>LEASE_RENEW_MARGIN_S {return Ok(());}
+    let renewed=provider.unwrap(wrapped)?;
+    if renewed.key.expose()!=key.expose() {fail!(EACCES,"NAMESPACE_KEY_CHANGED");}
+    *lease=renewed.lease;Ok(())
+}
+
+/// A lease CAS must hold at reply time, with the wrapped key that renews it.
+type ReleaseLease=(enclave_crypto::namespace::CasKeyLease,enclave_crypto::namespace::WrappedNamespaceKey);
+
+fn lease_list(leases:&[ReleaseLease])->Vec<enclave_crypto::namespace::CasKeyLease> {leases.iter().map(|(lease,_)|lease.clone()).collect()}
+
+/// Short hex prefix of a lease id for diagnostics (never key material).
+fn lease_tag(lease:&enclave_crypto::namespace::CasKeyLease)->String {lease.id.chars().take(12).collect()}
+
+/// Renew each release lease that would expire within the renewal margin.
+/// Sealing and re-hashing a large artifact can outlast a 60 s custody lease
+/// after the download's own renewals stop; the reply must then carry a lease
+/// custody issued just now, not refuse. Custody is called outside State and
+/// outside the release mutex; the permit's validate still decides.
+fn renew_release_leases(provider:Option<&dyn crate::transport::custody::NamespaceCustody>,
+    leases:&std::sync::Mutex<Vec<ReleaseLease>>)->EnclaveResult<()> {
+    let current=leases.lock().map_err(|_|err!(EIO,"RELEASE_LEASES_POISONED"))?.clone();
+    if current.is_empty() {return Ok(());}
+    let provider=provider.ok_or_else(||err!(EACCES,"NAMESPACE_CUSTODY_UNAVAILABLE"))?;
+    let mut renewed=Vec::with_capacity(current.len());
+    for (lease,wrapped) in current {
+        let remaining=lease.expires_unix.saturating_sub(enclave_crypto::time::now_unix());
+        if remaining>LEASE_RENEW_MARGIN_S {renewed.push((lease,wrapped));continue;}
+        let fresh=provider.unwrap(&wrapped).inspect_err(|e|eprintln!("L2_RELEASE_LEASE_RENEW_FAILED unix={} lease={} remaining_s={remaining} reason={}",enclave_crypto::time::now_unix(),lease_tag(&lease),e.reason))?.lease;
+        if fresh.namespace!=lease.namespace||fresh.key_epoch!=lease.key_epoch {fail!(EACCES,"NAMESPACE_KEY_CHANGED");}
+        eprintln!("L2_RELEASE_LEASE_RENEWED unix={} lease={} remaining_s={remaining} new_expires_in_s={}",enclave_crypto::time::now_unix(),lease_tag(&lease),fresh.expires_unix.saturating_sub(enclave_crypto::time::now_unix()));
+        renewed.push((fresh,wrapped));
+    }
+    *leases.lock().map_err(|_|err!(EIO,"RELEASE_LEASES_POISONED"))?=renewed;Ok(())
+}
+
+#[cfg(test)]
+mod lease_renewal_tests {
+    use super::*;
+    use crate::transport::custody::{NamespaceCustody,NamespaceRelease};
+    use enclave_crypto::namespace::{CasKeyLease,WrappedNamespaceKey};
+    #[derive(Debug)]
+    struct Fixed {key:[u8;32],unwraps:std::sync::atomic::AtomicUsize}
+    impl NamespaceCustody for Fixed {
+        fn unwrap(&self,_:&WrappedNamespaceKey)->EnclaveResult<NamespaceRelease> {
+            let n=self.unwraps.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+            Ok(NamespaceRelease{key:enclave_core::secret::SecretKey32::new(self.key),lease:lease(&format!("renewed-{n}"),enclave_crypto::time::now_unix()+60)})
+        }
+        fn revalidate(&self,_:&CasKeyLease)->EnclaveResult<()> {Ok(())}
+    }
+    fn lease(id:&str,expires_unix:i64)->CasKeyLease {
+        CasKeyLease{enterprise:None,id:id.into(),namespace:"models".into(),key_epoch:1,boot_epoch:"b".into(),generation:0,expires_unix}
+    }
+    fn wrapped()->WrappedNamespaceKey {WrappedNamespaceKey{namespace:"models".into(),epoch:1,wrapping_epoch:1,envelope_hex:"00".repeat(72)}}
+    #[test]
+    fn a_fresh_lease_is_kept_and_an_ageing_one_renewed_with_the_same_key() {
+        let custody=Fixed{key:[7;32],unwraps:Default::default()};
+        let key=enclave_core::secret::SecretKey32::new([7;32]);
+        let now=enclave_crypto::time::now_unix();
+        let mut fresh=lease("fresh",now+59);
+        renew_lease(&custody,&wrapped(),&key,&mut fresh).unwrap();
+        assert_eq!(fresh.id,"fresh");
+        let mut ageing=lease("ageing",now+LEASE_RENEW_MARGIN_S);
+        renew_lease(&custody,&wrapped(),&key,&mut ageing).unwrap();
+        assert_eq!(ageing.id,"renewed-0");
+        assert!(ageing.expires_unix>now+LEASE_RENEW_MARGIN_S);
+    }
+    #[test]
+    fn a_renewal_that_returns_another_key_is_refused() {
+        let custody=Fixed{key:[8;32],unwraps:Default::default()};
+        let mut expired=lease("expired",enclave_crypto::time::now_unix()-1);
+        let refused=renew_lease(&custody,&wrapped(),&enclave_core::secret::SecretKey32::new([7;32]),&mut expired).unwrap_err();
+        assert!(refused.is("NAMESPACE_KEY_CHANGED"));
+        assert_eq!(expired.id,"expired");
+    }
+    /// L2 smoke: EAGLE-3 (1.6 GB) and V-JEPA 2 (1.3 GB) downloaded, but
+    /// sealing and re-hashing outlived the 60 s lease, so the final reply was
+    /// refused and the CLI saw IPC_READ. The reply now carries a fresh lease.
+    #[test]
+    fn release_leases_that_aged_during_publication_are_renewed_before_reply() {
+        let custody=Fixed{key:[7;32],unwraps:Default::default()};
+        let now=enclave_crypto::time::now_unix();
+        let held=std::sync::Mutex::new(vec![(lease("aged",now-5),wrapped()),(lease("fresh",now+59),wrapped())]);
+        renew_release_leases(Some(&custody),&held).unwrap();
+        let after=lease_list(&held.lock().unwrap());
+        assert_eq!(after[0].id,"renewed-0");
+        assert!(after[0].expires_unix>now+LEASE_RENEW_MARGIN_S);
+        assert_eq!(after[1].id,"fresh");
+        assert_eq!(custody.unwraps.load(std::sync::atomic::Ordering::SeqCst),1);
+    }
+    #[test]
+    fn a_release_renewal_for_another_key_epoch_is_refused_and_keeps_the_old_lease() {
+        let custody=Fixed{key:[7;32],unwraps:Default::default()};
+        let mut other=lease("epoch2",enclave_crypto::time::now_unix()-1);other.key_epoch=2;
+        let held=std::sync::Mutex::new(vec![(other,wrapped())]);
+        assert!(renew_release_leases(Some(&custody),&held).unwrap_err().is("NAMESPACE_KEY_CHANGED"));
+        assert_eq!(held.lock().unwrap()[0].0.id,"epoch2");
+    }
+    #[test]
+    fn release_renewal_without_custody_refuses_only_when_leases_are_held() {
+        let empty=std::sync::Mutex::new(Vec::new());
+        renew_release_leases(None,&empty).unwrap();
+        let held=std::sync::Mutex::new(vec![(lease("aged",0),wrapped())]);
+        assert!(renew_release_leases(None,&held).unwrap_err().is("NAMESPACE_CUSTODY_UNAVAILABLE"));
+    }
 }
 
 struct DownloadReservation<'a> {active:&'a Mutex<std::collections::BTreeSet<String>>,roots:Vec<String>}
@@ -306,9 +438,9 @@ impl DownloadCancellation {
         if self.blocked.load(std::sync::atomic::Ordering::SeqCst)||self.pending.load(std::sync::atomic::Ordering::SeqCst)!=0||generation==u64::MAX{fail!(EACCES,"DOWNLOAD_WIPED");}Ok(generation)
     }
     fn validate(&self,generation:u64)->EnclaveResult<()>{if self.observe()?!=generation{fail!(EACCES,"DOWNLOAD_WIPED");}Ok(())}
-    fn advance(&self)->EnclaveResult<()>{self.generation.try_update(std::sync::atomic::Ordering::SeqCst,std::sync::atomic::Ordering::SeqCst,|value|value.checked_add(1)).map(|_|()).map_err(|_|err!(E2BIG,"DOWNLOAD_GENERATION_EXHAUSTED"))}
+    fn advance(&self)->EnclaveResult<()>{self.generation.fetch_update(std::sync::atomic::Ordering::SeqCst,std::sync::atomic::Ordering::SeqCst,|value|value.checked_add(1)).map(|_|()).map_err(|_|err!(E2BIG,"DOWNLOAD_GENERATION_EXHAUSTED"))}
     fn begin(&self)->EnclaveResult<PendingWipe<'_>>{
-        self.pending.try_update(std::sync::atomic::Ordering::SeqCst,std::sync::atomic::Ordering::SeqCst,|value|value.checked_add(1)).map_err(|_|err!(E2BIG,"DOWNLOAD_WIPE_LIMIT"))?;
+        self.pending.fetch_update(std::sync::atomic::Ordering::SeqCst,std::sync::atomic::Ordering::SeqCst,|value|value.checked_add(1)).map_err(|_|err!(E2BIG,"DOWNLOAD_WIPE_LIMIT"))?;
         self.blocked.store(true,std::sync::atomic::Ordering::SeqCst);
         let guard=PendingWipe(self);
         // pending/blocked close admission before waiting for the bounded IPC
@@ -369,21 +501,67 @@ impl CasService {
         config.validate()?;
         Ok(Arc::new(crate::snapshot_broker::BrokerClient))
     }
-    fn revalidate_leases(&self,leases:&[enclave_crypto::namespace::CasKeyLease])->EnclaveResult<()> {
+    /// Under State: local checks only, never a custody RPC (see
+    /// `State::preleased`). The remote observation runs before State is
+    /// locked and again in the release preflight, outside it.
+    fn check_leases_locally(&self,leases:&[enclave_crypto::namespace::CasKeyLease])->EnclaveResult<()> {
         if leases.is_empty(){return Ok(());}
         let provider=self.namespace_custody.lock().map_err(|_|err!(EIO,"NAMESPACE_CUSTODY_POISONED"))?.clone().ok_or_else(||err!(EACCES,"NAMESPACE_CUSTODY_UNAVAILABLE"))?;
-        for lease in leases {provider.revalidate(lease)?;}Ok(())
+        for lease in leases {provider.validate_local_release(lease)?;}Ok(())
     }
     fn guarded_model(st:&State,tf:&enclave_crypto::tuf::TargetFile)->bool {
         st.profile!=Profile::L1 && (tf.custom.as_ref().is_some_and(|v|v.get("encrypted_transport").is_some())
             || (st.required_profile.is_some() && tf.custom.as_ref().is_some_and(|v|v.get("classification").is_some())))
     }
-    fn model_lease(&self,st:&State,tf:&enclave_crypto::tuf::TargetFile)->EnclaveResult<Option<enclave_crypto::namespace::CasKeyLease>> {
+    fn model_lease(&self,st:&State,tf:&enclave_crypto::tuf::TargetFile)->EnclaveResult<Option<ReleaseLease>> {
         if !Self::guarded_model(st,tf){return Ok(None);}
         let namespace=tf.custom.as_ref().and_then(|v|v.get("encrypted_transport")).and_then(|v|v.get("key")).and_then(|v|v.get("namespace")).and_then(|v|v.as_str()).ok_or_else(||err!(EACCES,"ENCRYPTED_TRANSPORT_REQUIRED"))?;
         let descriptor=crate::transport::oblivious::EncryptedTarget::from_target(tf,namespace)?;
-        let provider=self.namespace_custody.lock().map_err(|_|err!(EIO,"NAMESPACE_CUSTODY_POISONED"))?.clone().ok_or_else(||err!(EACCES,"NAMESPACE_CUSTODY_UNAVAILABLE"))?;
-        Ok(Some(provider.unwrap(&descriptor.key)?.lease))
+        let lease=st.preleased.get(&tf.hashes["blake3"]).cloned().ok_or_else(||err!(EAGAIN,"NAMESPACE_LEASE_NOT_PREFETCHED"))?;
+        if lease.namespace!=descriptor.key.namespace||lease.key_epoch!=descriptor.key.epoch {fail!(EACCES,"NAMESPACE_CUSTODY_BINDING");}
+        Ok(Some((lease,descriptor.key)))
+    }
+    /// The wrapped namespace keys of `req`'s guarded closure (main target
+    /// plus eager companions), by BLAKE3 root. With `cached_only`, only when
+    /// the main object is already stored: otherwise the request fails before
+    /// any lease is used. Anything unresolvable is left to the locked path,
+    /// which reports it.
+    fn closure_keys(&self,req:&CasRequest,cached_only:bool)->EnclaveResult<Vec<(String,enclave_crypto::namespace::WrappedNamespaceKey)>> {
+        let mut guard=self.state.lock().map_err(|_|err!(EIO,"STATE_POISONED"))?;let st=&mut *guard;
+        let now=st.clock.now((st.wall)());
+        let Some(tuf)=st.tuf.as_ref() else {return Ok(Vec::new());};
+        let found=match req {
+            CasRequest::OpenTarget{target}=>tuf.target(target,now).ok().and_then(|tf|serde_json::from_value::<crate::governance::TargetPolicy>(tf.custom.clone().unwrap_or_default()).ok().map(|policy|(tf,policy))),
+            CasRequest::Resolve{cas_uri}|CasRequest::Fetch{cas_uri}|CasRequest::Hydrate{cas_uri}=>CasUri::parse(cas_uri).and_then(|uri|lookup(tuf,&uri,now)).ok().map(|(tf,policy)|(tf,policy.clone())),
+            _=>None,
+        };
+        let Some((main,policy))=found else {return Ok(Vec::new());};
+        if cached_only && !st.store.contains(&main.hashes["blake3"]) {return Ok(Vec::new());}
+        let mut metadata=vec![main];
+        metadata.extend(policy.companion_safety_layers.iter().filter(|c|c.eager_hydrate_required)
+            .filter_map(|c|tuf.targets().and_then(|t|t.values().find(|tf|tf.hashes.get("blake3")==Some(&c.blake3)))));
+        let mut keys=Vec::new();
+        for tf in metadata.into_iter().filter(|tf|Self::guarded_model(st,tf)) {
+            let Some(namespace)=tf.custom.as_ref().and_then(|v|v.pointer("/encrypted_transport/key/namespace")).and_then(|v|v.as_str()) else {continue;};
+            if let Ok(descriptor)=crate::transport::oblivious::EncryptedTarget::from_target(tf,namespace) {keys.push((tf.hashes["blake3"].clone(),descriptor.key));}
+        }
+        Ok(keys)
+    }
+    /// Unwrap `keys` through custody with State unlocked, reusing any still
+    /// fresh lease in `held`.
+    fn obtain_leases(&self,keys:Vec<(String,enclave_crypto::namespace::WrappedNamespaceKey)>,held:&std::collections::BTreeMap<String,enclave_crypto::namespace::CasKeyLease>)
+        ->EnclaveResult<std::collections::BTreeMap<String,enclave_crypto::namespace::CasKeyLease>> {
+        let mut leases=std::collections::BTreeMap::new();
+        if keys.is_empty() {return Ok(leases);}
+        let Some(provider)=self.namespace_custody.lock().map_err(|_|err!(EIO,"NAMESPACE_CUSTODY_POISONED"))?.clone() else {return Ok(leases);};
+        for (root,wrapped) in keys {
+            let lease=match held.get(&root) {
+                Some(lease) if lease.expires_unix.saturating_sub(enclave_crypto::time::now_unix())>LEASE_RENEW_MARGIN_S=>{provider.revalidate(lease)?;lease.clone()},
+                _=>provider.unwrap(&wrapped)?.lease,
+            };
+            leases.insert(root,lease);
+        }
+        Ok(leases)
     }
     fn cached_publisher(&self,st:&State,now:i64)->EnclaveResult<Arc<dyn crate::snapshot_publication::SnapshotPublisher>> {
         let tuf=st.tuf.as_ref().ok_or_else(||err!(EPERM,"TUF_NOT_BOOTSTRAPPED"))?;
@@ -396,7 +574,7 @@ impl CasService {
         let config=crate::transport::registry::DistributionConfig::parse(&bytes)?.l3.ok_or_else(||err!(EIO,"HYDRATION_TRANSPORT_UNAVAILABLE"))?;
         self.snapshot_publisher(config.sealed)
     }
-    fn guard_closure(&self,st:&State,main:&enclave_crypto::tuf::TargetFile,policy:&crate::governance::TargetPolicy,now:i64)->EnclaveResult<(Vec<enclave_crypto::namespace::CasKeyLease>,Option<Vec<std::fs::File>>)> {
+    fn guard_closure(&self,st:&State,main:&enclave_crypto::tuf::TargetFile,policy:&crate::governance::TargetPolicy,now:i64)->EnclaveResult<(Vec<ReleaseLease>,Option<Vec<std::fs::File>>)> {
         let mut metadata=vec![main];
         for companion in policy.companion_safety_layers.iter().filter(|c|c.eager_hydrate_required) {
             let tf=st.tuf.as_ref().and_then(|t|t.targets()).and_then(|t|t.values().find(|tf|tf.hashes.get("blake3")==Some(&companion.blake3))).ok_or_else(||err!(EACCES,"COMPANION_NOT_SIGNED"))?;
@@ -413,7 +591,7 @@ impl CasService {
         let files=if st.profile==Profile::L3 && metadata.iter().any(|tf|Self::guarded_model(st,tf)) {
             let publisher=self.cached_publisher(st,now)?;let mut files=Vec::new();for tf in metadata {files.push(publisher.reopen(tf)?);self.published.lock().map_err(|_|err!(EIO,"SEALED_LOCK"))?.entry(tf.hashes["blake3"].clone()).or_insert((publisher.clone(),tf.clone(),None));}Some(files)
         } else {None};
-        self.revalidate_leases(&leases)?;Ok((leases,files))
+        self.check_leases_locally(&lease_list(&leases))?;Ok((leases,files))
     }
     fn revoke_snapshots(&self,st:&mut State)->EnclaveResult<()> {
         let targets:Vec<_>=st.tuf.as_ref().and_then(TufClient::targets).into_iter().flat_map(|targets|targets.values()).filter(|tf|tf.custom.as_ref().and_then(|v|v.get("revoked")).and_then(|v|v.as_bool())==Some(true)).cloned().collect();
@@ -534,6 +712,10 @@ impl CasService {
     }
 
     fn hydrate_request(&self, peer: &PeerCredentials, cas_uri: &str) -> EnclaveResult<CasResponse> {
+        // Diagnostics (B8.2): phase timings of a hydrate, public metadata only.
+        let started = std::time::Instant::now();
+        let root = cas_uri.split('/').nth(3).and_then(|r| r.get(..12)).unwrap_or("?").to_owned();
+        eprintln!("L2_HYDRATE_REQUEST unix={} root={root}", enclave_crypto::time::now_unix());
         // Keep the existing cached-target/profile/companion/corruption contract.
         match self.handle_local(peer, CasRequest::Hydrate { cas_uri: cas_uri.into() }) {
             Ok(value) => return Ok(value),
@@ -541,6 +723,7 @@ impl CasService {
             Err(e) => return Err(e),
         }
         let plan = self.prepare_download(cas_uri)?;
+        eprintln!("L2_HYDRATE_PLANNED unix={} root={root} elapsed_ms={}", enclave_crypto::time::now_unix(), started.elapsed().as_millis());
         self.execute_download(peer, plan)
     }
 
@@ -622,7 +805,7 @@ impl CasService {
                     DownloadTransport::Quic(config)
                 },
             };
-            DownloadPlan { uri: cas_uri.into(), wipe_generation: st.cancellation.observe()?, artifacts, main_metadata, config_metadata, config, missing, leases:Vec::new() }
+            DownloadPlan { uri: cas_uri.into(), wipe_generation: st.cancellation.observe()?, artifacts, main_metadata, config_metadata, config, missing, leases:Vec::new(), renewals:Vec::new(), lease_roots:Vec::new() }
         };
         Ok(plan)
     }
@@ -635,6 +818,8 @@ impl CasService {
             active.extend(roots.iter().cloned());}
         let _reservation=DownloadReservation{active:&self.active_downloads,roots};
         let provider=self.namespace_custody.lock().map_err(|_|err!(EIO,"NAMESPACE_CUSTODY_POISONED"))?.clone();
+        // Encrypted stream prefixes of interrupted L2 downloads (transport::resume).
+        let resume_dir=self.state.lock().map_err(|_|err!(EIO,"STATE_POISONED"))?.store.root().join(RESUME_DIR);
         let publisher=match &plan.config{DownloadTransport::Oblivious(config)=>Some(self.snapshot_publisher(config.sealed.clone())?),_=>None};
         let mut sessions=Vec::new();let mut prepared=Vec::new();let mut published_roots=Vec::new();
         let result=(|| {
@@ -649,8 +834,22 @@ impl CasService {
                 let encrypted=if matches!(&plan.config,DownloadTransport::Registry(_)){None}else{Some(crate::transport::oblivious::EncryptedTarget::from_target(&artifact.metadata,&uri.ns)?)};
                 let release=match (&provider,&encrypted){(Some(provider),Some(encrypted))=>Some(provider.unwrap(&encrypted.key)?),(None,Some(_))=>return Err(err!(EACCES,"NAMESPACE_CUSTODY_UNAVAILABLE")),_=>None};
                 let mut offset=0;
+                let lease=std::cell::RefCell::new(release.as_ref().map(|release|release.lease.clone()));
+                // Custody revalidation is a verified IPC round trip; per 16 KiB
+                // chunk it dominated installed downloads (B8.2: ~20,000 for a
+                // 328 MB model). Revalidate remotely at most once per interval,
+                // check expiry locally between; publication still revalidates.
+                let revalidated=std::cell::Cell::new(None::<std::time::Instant>);
                 let mut accept=|bytes:&[u8]| {
-                    if let (Some(provider),Some(release))=(&provider,&release){provider.revalidate(&release.lease)?;}
+                    if let (Some(provider),Some(release),Some(encrypted))=(&provider,&release,&encrypted){
+                        let mut lease=lease.borrow_mut();let lease=lease.as_mut().ok_or_else(||err!(EIO,"NAMESPACE_LEASE"))?;
+                        renew_lease(provider.as_ref(),&encrypted.key,&release.key,lease)?;
+                        if revalidated.get().is_none_or(|at|at.elapsed()>=LEASE_REVALIDATE_INTERVAL) {
+                            provider.revalidate(lease)?;revalidated.set(Some(std::time::Instant::now()));
+                        } else if lease.expires_unix<=enclave_crypto::time::now_unix() {
+                            fail!(EACCES,"CAS_KEY_LEASE_EXPIRED");
+                        }
+                    }
                     let mut st=self.state.lock().map_err(|_|err!(EIO,"STATE_POISONED"))?;let now=Self::download_now(&mut st)?;Self::download_authority(&st,&uri,&plan,now)?;offset=st.sessions.chunk(peer,&session,offset,bytes,now)?;Ok(())
                 };
                 match &plan.config {
@@ -663,7 +862,7 @@ impl CasService {
                         let encrypted=encrypted.as_ref().ok_or_else(||err!(EIO,"ENCRYPTED_TRANSPORT_REQUIRED"))?;
                         let key=&release.as_ref().ok_or_else(||err!(EIO,"NAMESPACE_CUSTODY_UNAVAILABLE"))?.key;
                         let stage=self.diagnostics.start(crate::sync_diagnostics::Stage::QuicFetch);
-                        let fetched=crate::transport::quic::fetch_with_peer_stops(config,&artifact.metadata,encrypted,key,&mut accept,self.process_peer_stops());
+                        let fetched=crate::transport::quic::fetch_with_peer_stops(config,&artifact.metadata,encrypted,key,&mut accept,self.process_peer_stops(),Some(&resume_dir));
                         stage.finish(fetched.is_ok());fetched?;
                     },
                     DownloadTransport::Oblivious(config)=>{
@@ -674,20 +873,30 @@ impl CasService {
                         stage.finish(fetched.is_ok());fetched?;
                     },
                 }
-                if let Some(release)=release {plan.leases.push(release.lease);}
+                eprintln!("L2_HYDRATE_PHASE unix={} root={} phase=downloaded bytes={}",enclave_crypto::time::now_unix(),&artifact.metadata.hashes["blake3"][..12],artifact.metadata.length);
+                if let (Some(lease),Some(encrypted))=(lease.into_inner(),&encrypted) {plan.leases.push(lease);plan.renewals.push(encrypted.key.clone());plan.lease_roots.push(artifact.metadata.hashes["blake3"].clone());}
                 let sealed={let mut st=self.state.lock().map_err(|_|err!(EIO,"STATE_POISONED"))?;let now=Self::download_now(&mut st)?;let current=Self::download_authority(&st,&uri,&plan,now).map(|()|artifact.metadata.clone());st.sessions.prepare(peer,&session,|_|current)?};
                 prepared.push((artifact,sealed));
             }
+            // Renew and revalidate before publication, outside State: an
+            // earlier artifact's lease may have aged while later ones
+            // downloaded, and custody cannot be called under State.
+            let held:std::collections::BTreeMap<_,_>=plan.lease_roots.iter().cloned().zip(plan.leases.iter().cloned()).collect();
+            let closure=self.obtain_leases(self.closure_keys(&CasRequest::Hydrate{cas_uri:plan.uri.clone()},false)?,&held)?;
+            let publish_started=std::time::Instant::now();
+            eprintln!("L2_HYDRATE_PHASE unix={} root={} phase=leases_refreshed min_lease_s={}",enclave_crypto::time::now_unix(),&uri.root[..12.min(uri.root.len())],
+                closure.values().map(|l|l.expires_unix.saturating_sub(enclave_crypto::time::now_unix())).min().unwrap_or(-1));
+            for (root,lease) in plan.lease_roots.iter().zip(plan.leases.iter_mut()) {if let Some(fresh)=closure.get(root){*lease=fresh.clone();}}
             // Local publication, rollback and receipt hold one state lock. Other
             // requests cannot observe a partly committed eager closure.
-            let mut st=self.state.lock().map_err(|_|err!(EIO,"STATE_POISONED"))?;let now=Self::download_now(&mut st)?;Self::download_authority(&st,&uri,&plan,now)?;self.revalidate_leases(&plan.leases)?;
+            let mut st=self.state.lock().map_err(|_|err!(EIO,"STATE_POISONED"))?;st.preleased=closure;let now=Self::download_now(&mut st)?;Self::download_authority(&st,&uri,&plan,now)?;self.check_leases_locally(&plan.leases)?;
             let transaction=(|| {
                 for (artifact,sealed) in prepared.drain(..) {
-                    let current=Self::download_authority(&st,&uri,&plan,now).and_then(|()|{self.revalidate_leases(&plan.leases)?;Ok(artifact.metadata.clone())});
+                    let current=Self::download_authority(&st,&uri,&plan,now).and_then(|()|{self.check_leases_locally(&plan.leases)?;Ok(artifact.metadata.clone())});
                     let state=&mut *st;
                     let staging=state.store.staging();
                     let (_,root)=state.sessions.commit_prepared(sealed,|_|current,&state.store,|file,tf|{
-                        self.revalidate_leases(&plan.leases)?;
+                        self.check_leases_locally(&plan.leases)?;
                         if let Some(publisher)=&publisher {
                             let root=tf.hashes["blake3"].clone();
                             // A prior failed cleanup retains its exact original
@@ -705,13 +914,15 @@ impl CasService {
                             // until original-authority retraction succeeds.
                             if let Some(record)=self.published.lock().map_err(|_|err!(EIO,"SEALED_LOCK"))?.get_mut(&root) {record.2=None;}
                         }
-                        self.revalidate_leases(&plan.leases)
+                        self.check_leases_locally(&plan.leases)
                     })?;
                     if root!=artifact.metadata.hashes["blake3"]{fail!(EACCES,"DOWNLOAD_ROOT_MISMATCH");}
                 }
-                Self::download_authority(&st,&uri,&plan,now)?;self.revalidate_leases(&plan.leases)?;
+                Self::download_authority(&st,&uri,&plan,now)?;self.check_leases_locally(&plan.leases)?;
+                eprintln!("L2_HYDRATE_PHASE unix={} root={} phase=committed elapsed_ms={}",enclave_crypto::time::now_unix(),&uri.root[..12.min(uri.root.len())],publish_started.elapsed().as_millis());
                 self.handle_locked(&mut st,peer,CasRequest::Hydrate{cas_uri:plan.uri.clone()})
             })();
+            st.preleased.clear();
             if transaction.is_err(){self.rollback_publications(&mut st,&published_roots)?;}
             transaction
         })();
@@ -834,6 +1045,7 @@ impl CasService {
                 seq: RpcSequencer::new(epoch, 0),
                 journal,
                 outbox,
+                preleased: std::collections::BTreeMap::new(),
             }),
         }))
         .and_then(|svc| {
@@ -1093,8 +1305,11 @@ impl CasService {
 
     fn handle_local(&self, peer: &PeerCredentials, req: CasRequest) -> EnclaveResult<CasResponse> {
         let access=self.access_epoch(&req)?;
+        let leases=self.obtain_leases(self.closure_keys(&req,true)?,&std::collections::BTreeMap::new())?;
         let mut g = self.state.lock().map_err(|_| err!(EIO, "STATE_POISONED"))?;
-        self.handle_locked_access(&mut g, peer, req,access)
+        g.preleased=leases;
+        let result=self.handle_locked_access(&mut g, peer, req,access);
+        g.preleased.clear();result
     }
 
     fn handle_locked(&self, st: &mut State, peer: &PeerCredentials, req: CasRequest) -> EnclaveResult<CasResponse> {
@@ -1314,7 +1529,7 @@ impl CasService {
                     if let Some(reservation)=reservation {enclave_core::ipc::attach_reply_guard(reservation);}
                     file
                 };
-                self.revalidate_leases(&leases)?;release_leases.extend(leases.clone());
+                self.check_leases_locally(&lease_list(&leases))?;release_leases.extend(leases.clone());
                 let response = CasResponse::TargetFile { length: tf.length,
                     blake3: tf.hashes["blake3"].clone(), sha256: tf.hashes["sha256"].clone(), fds: 1 };
                 // Export snapshots are explicit authorized copies, not the
@@ -1340,7 +1555,7 @@ impl CasService {
                 let (tf,_)=lookup(tuf,&uri,now)?;
                 let (leases,sealed)=self.guard_closure(st,tf,&pol,now)?;
                 if let Some(files)=sealed {r.fds=files;}
-                self.revalidate_leases(&leases)?;release_leases.extend(leases.clone());
+                self.check_leases_locally(&lease_list(&leases))?;release_leases.extend(leases.clone());
                 let required_floor = r.policy.min_profile.max(r.policy.classification.floor());
                 if required_floor > st.profile {
                     fail!(
@@ -1385,7 +1600,7 @@ impl CasService {
                 }
                 let (leases,sealed)=self.guard_closure(st,target_meta,&pol,now)?;
                 let b=if let Some(mut files)=sealed {use std::io::Read;let mut b=Vec::new();files[0].read_to_end(&mut b).map_err(|e|err!(EIO,"FETCH_READ","{e}"))?;b} else {st.store.get(&uri.root)?};
-                self.revalidate_leases(&leases)?;release_leases.extend(leases.clone());
+                self.check_leases_locally(&lease_list(&leases))?;release_leases.extend(leases.clone());
                 if b.len() > 512 * 1024 {
                     fail!(
                         E2BIG,
@@ -1589,13 +1804,14 @@ impl CasService {
                     sha.update(&buffer[..n]);
                     b3.update(&buffer[..n]);
                 }
+                eprintln!("L2_HYDRATE_PHASE unix={} root={} phase=verified bytes={length} elapsed_ms={}",enclave_crypto::time::now_unix(),&uri.root[..12.min(uri.root.len())],release_started.elapsed().as_millis());
                 if length != meta.length
                     || blake3::Hasher::finalize(&b3).to_hex().as_str() != uri.root
                     || meta.hashes.get("sha256") != Some(&hex::encode(sha.finalize()))
                 {
                     fail!(EACCES, "HYDRATION_CACHE_MISMATCH");
                 }
-                self.revalidate_leases(&leases)?;release_leases.extend(leases.clone());
+                self.check_leases_locally(&lease_list(&leases))?;release_leases.extend(leases.clone());
                 (
                     CasResponse::Admitted {
                         root: uri.root.clone(),
@@ -1622,24 +1838,31 @@ impl CasService {
         if let Some(generation)=access {
             st.cancellation.validate(generation)?;
             let cancellation=st.cancellation.clone();
-            let expires=release_leases.iter().map(|l|l.expires_unix).min();
             let metadata_expires=st.tuf.as_ref().map(TufClient::fresh_until).transpose()?;
             let provider=self.namespace_custody.lock().map_err(|_|err!(EIO,"NAMESPACE_CUSTODY_POISONED"))?.clone();
-            let local_provider=provider.clone();let local_leases=release_leases.clone();
+            let local_provider=provider.clone();let renew_provider=provider.clone();
+            let held=Arc::new(std::sync::Mutex::new(release_leases));
+            let (local_held,renew_held)=(held.clone(),held.clone());
             let wall=st.wall;
             let permit=enclave_core::ipc::ReleasePermit::new(cancellation.release.clone(),Arc::new(move || {
                 cancellation.validate(generation)?;
                 let duration=release_started.elapsed();
                 let elapsed=i64::try_from(duration.as_secs().saturating_add(u64::from(duration.subsec_nanos()!=0))).unwrap_or(i64::MAX);
                 let current=(wall)().max(now.saturating_add(elapsed));
+                let local_leases=lease_list(&local_held.lock().map_err(|_|err!(EIO,"RELEASE_LEASES_POISONED"))?);
                 if metadata_expires.is_some_and(|expiry|current>=expiry) {fail!(ESTALE,"TUF_EXPIRED");}
-                if expires.is_some_and(|expiry|current>=expiry) {fail!(EACCES,"NAMESPACE_LEASE_EXPIRED");}
+                if let Some(expired)=local_leases.iter().find(|lease|current>=lease.expires_unix) {
+                    eprintln!("L2_RELEASE_LEASE_EXPIRED unix={current} lease={} expired_s_ago={} handler_s={elapsed}",lease_tag(expired),current.saturating_sub(expired.expires_unix));
+                    fail!(EACCES,"NAMESPACE_LEASE_EXPIRED");
+                }
                 if !local_leases.is_empty() {let provider=local_provider.as_ref().ok_or_else(||err!(EACCES,"NAMESPACE_CUSTODY_UNAVAILABLE"))?;for lease in &local_leases {provider.validate_local_release(lease)?;}}
                 Ok(())
-            })).with_preflight(Arc::new(move || {
+            })).with_renewal(Arc::new(move || renew_release_leases(renew_provider.as_deref(),&renew_held)))
+            .with_preflight(Arc::new(move || {
+                let release_leases=lease_list(&held.lock().map_err(|_|err!(EIO,"RELEASE_LEASES_POISONED"))?);
                 if !release_leases.is_empty() {
                     let provider=provider.as_ref().ok_or_else(||err!(EACCES,"NAMESPACE_CUSTODY_UNAVAILABLE"))?;
-                    for lease in &release_leases {provider.revalidate_for_release(lease)?;}
+                    for lease in &release_leases {provider.revalidate_for_release(lease).inspect_err(|e|eprintln!("L2_RELEASE_PREFLIGHT_REFUSED unix={} lease={} reason={}",enclave_crypto::time::now_unix(),lease_tag(lease),e.reason))?;}
                 }
                 Ok(())
             }));
@@ -1961,7 +2184,7 @@ mod download_race_tests {
             let config = serde_json::to_vec(&DistributionConfig { version: 1, l1: None, l3: None, l2: Some(L2QuicConfig {
                 peer: registry.clone(), issuer: registry, client_certificate_der_path: path.join("cert.der").display().to_string(),
                 client_key_seed_path: path.join("key").display().to_string(), peer_ed25519_hex: "11".repeat(32), issuer_public_key_hex: "22".repeat(32),
-                policy_blake3: "33".repeat(32), shard: "EU".into(), poison_state_dir: path.display().to_string(), seed: None, total_timeout_ms: 100,enterprise_authority:None,
+                policy_blake3: "33".repeat(32), shard: "EU".into(), poison_state_dir: path.display().to_string(), seed: None, total_timeout_ms: 100,enterprise_authority:None,additional_peers:Vec::new(),
             }) }).unwrap();
             std::fs::write(self.base.join("store").join(DISTRIBUTION_CONFIG_TARGET), &config).unwrap();
             self.targets.insert(DISTRIBUTION_CONFIG_TARGET.into(), target_file(&config, Some(json!({}))));
@@ -1970,6 +2193,44 @@ mod download_race_tests {
             let custody = Arc::new(ReleaseCustody { denied_epoch: 0.into(), preflight: Mutex::new(Vec::new()), release_gate: Mutex::new(None) });
             self.svc.set_namespace_custody(custody.clone()).unwrap();
             custody
+        }
+    }
+
+    /// Production custody authenticates each request by fetching the host
+    /// config from CAS, which needs State. A custody call made while CAS
+    /// holds State therefore deadlocks until custody's IPC timeout.
+    #[derive(Debug)]
+    struct ReentrantCustody {svc:Mutex<std::sync::Weak<CasService>>,calls:std::sync::atomic::AtomicUsize,under_state:std::sync::atomic::AtomicUsize}
+    impl ReentrantCustody {
+        fn observe(&self) {
+            self.calls.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+            if let Some(svc)=self.svc.lock().unwrap().upgrade() {if svc.state.try_lock().is_err() {self.under_state.fetch_add(1,std::sync::atomic::Ordering::SeqCst);}}
+        }
+    }
+    impl crate::transport::custody::NamespaceCustody for ReentrantCustody {
+        fn unwrap(&self,key:&enclave_crypto::namespace::WrappedNamespaceKey)->EnclaveResult<crate::transport::custody::NamespaceRelease> {
+            self.observe();
+            Ok(crate::transport::custody::NamespaceRelease {key:enclave_core::secret::SecretKey32::new([7;32]),lease:enclave_crypto::namespace::CasKeyLease {
+                enterprise:None,id:format!("reentrant-{}",key.epoch),namespace:key.namespace.clone(),key_epoch:key.epoch,boot_epoch:"fixture".into(),generation:1,expires_unix:NOW+60,
+            }})
+        }
+        fn revalidate(&self,_:&enclave_crypto::namespace::CasKeyLease)->EnclaveResult<()> {self.observe();Ok(())}
+    }
+
+    #[test]
+    fn guarded_cached_routes_never_call_custody_while_holding_state() {
+        for route in 0..4 {
+            let mut f=Fixture::new();f.admit("companion.json",COMPANION);f.admit("model.bin",MAIN);
+            f.protect_cached();
+            let custody=Arc::new(ReentrantCustody{svc:Mutex::new(Arc::downgrade(&f.svc)),calls:0.into(),under_state:0.into()});
+            f.svc.set_namespace_custody(custody.clone()).unwrap();
+            let request=match route {
+                0=>CasRequest::Resolve{cas_uri:f.uri()},1=>CasRequest::OpenTarget{target:"model.bin".into()},
+                2=>CasRequest::Fetch{cas_uri:f.uri()},_=>CasRequest::Hydrate{cas_uri:f.uri()},
+            };
+            f.svc.handle(&f.peer,request).unwrap();
+            assert!(custody.calls.load(std::sync::atomic::Ordering::SeqCst)>=2,"route={route}: main and companion leases come from custody");
+            assert_eq!(custody.under_state.load(std::sync::atomic::Ordering::SeqCst),0,"route={route}: custody was called under State");
         }
     }
 
@@ -2203,6 +2464,16 @@ mod download_race_tests {
             let st=f.svc.state.lock().unwrap();
             CasService::download_authority(&st,&CasUri::parse(&f.uri()).unwrap(),&fresh,NOW).unwrap();
         }
+    }
+
+    #[test]
+    fn a_wipe_needs_no_fresh_metadata() {
+        // 2030-01-02: every signed role expired the day before (`EXP`).
+        fn stale_wall()->i64 {1_893_628_800}
+        let f=Fixture::new();f.admit("companion.json",COMPANION);f.admit("model.bin",MAIN);
+        f.svc.state.lock().unwrap().wall=stale_wall;
+        assert!(f.svc.prepare_download(&f.uri()).is_err(),"the metadata is stale");
+        assert!(matches!(f.svc.handle(&f.peer,CasRequest::Wipe).unwrap(),CasResponse::Wiped));
     }
 
     #[test]

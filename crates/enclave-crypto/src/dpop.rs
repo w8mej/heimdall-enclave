@@ -420,7 +420,7 @@ impl DpopVerifier {
 mod tests {
     use super::*;
 
-    const URI: &str = "https://Enclave.Local.Internal/depot/tools/call?x=1#f";
+    const URI: &str = "https://Enclave.Local.Internal/mcp/tools/call?x=1#f";
 
     fn setup() -> (DpopKey, DpopVerifier) {
         (DpopKey::generate(), DpopVerifier::default())
@@ -434,7 +434,7 @@ mod tests {
             .unwrap();
         let r = DpopRequest {
             htm: "POST",
-            htu: "https://enclave.local.internal/depot/tools/call",
+            htu: "https://enclave.local.internal/mcp/tools/call",
             access_token: Some("tok"),
             expected_jkt: Some(&k.thumbprint()),
         };
@@ -465,7 +465,7 @@ mod tests {
         let p = k
             .create_proof(
                 "POST",
-                "https://evil.example/depot",
+                "https://evil.example/mcp",
                 1000,
                 "jti-htu-00000000001",
                 None,

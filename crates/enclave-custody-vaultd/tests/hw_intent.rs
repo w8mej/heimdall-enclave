@@ -55,6 +55,7 @@ fn hw_intent_biometric_outcomes_approval_occlusion_and_cancel() {
             BiometricOutcome::TimedOut => "TimedOut",
             BiometricOutcome::Occluded => "Occluded",
             BiometricOutcome::ReportSuspicious => "ReportSuspicious",
+            BiometricOutcome::ScreenLocked => "ScreenLocked",
         }
     }
     struct HelperGuard {

@@ -106,7 +106,7 @@ impl std::fmt::Debug for MlxRwkv7 {
 impl MlxRwkv7 {
     /// Start the worker on the authenticated artifact bytes.
     pub fn load(idx: &TensorIndex, bytes: &[u8], attest: &mut OpAttestor) -> EnclaveResult<Self> {
-        if !cfg!(debug_assertions) {
+        if !crate::backends::mlx::ENABLED {
             fail!(EPERM, "MLX_DEVELOPMENT_ONLY");
         }
         if !cfg!(target_os = "macos") {

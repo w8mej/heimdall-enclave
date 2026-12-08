@@ -6,7 +6,8 @@ galaxy_info:
   license: "Apache-2.0"
   min_ansible_version: "2.14"
   platforms:
-    - name: macOS
+    - name: MacOSX
       versions:
-        - "all"
+        - "14"
+        - "15"
 dependencies: []

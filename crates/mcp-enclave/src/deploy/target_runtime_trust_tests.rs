@@ -66,10 +66,11 @@ fn files(profile: Profile) -> Vec<(String, Vec<u8>)> {
         ifc_grant_public_key: "01".repeat(32),
         calibration_corpus_digest: "02".repeat(32),
         vk_digest: "03".repeat(32),
-        depot_lock_digest: "04".repeat(32),
+        mcp_lock_digest: "04".repeat(32),
         fido_mds_allowlist_digest: blake3::hash(&mds).to_hex().to_string(),
         ohttp_key_config: None,
         codesign_pins: None,
+        l2_namespace_access: Default::default(),
     };
     let envelope = json!({"policy":{"version":1,"revision":1,"subject":"synthetic-host",
         "namespace":"synthetic-namespace","issued_unix":1,"expires_unix":2,"review_unix":2,
@@ -321,7 +322,7 @@ fn supported_os_aliases_accept_actual_inventory_routes_and_preserve_unverified_s
                         "deployment_config_sha256":descriptor,"source_git_commit":"a".repeat(40),
                         "source_manifest_sha256":"b".repeat(64),"source_input_count":1,
                         "codesign_pins_sha256":"c".repeat(64),"staging_root":canonical,"external_provenance":"UNKNOWN",
-                        "files":[{"path":"bin/depot-enclave","sha256":"d".repeat(64),"size":1},
+                        "files":[{"path":"bin/mcp-enclave","sha256":"d".repeat(64),"size":1},
                             {"path":"codesign-pins.json","sha256":"c".repeat(64),"size":1},
                             {"path":"tuf/repo/root.json","sha256":hash,"size":bytes.len()}]}),
                     );

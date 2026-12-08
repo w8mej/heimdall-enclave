@@ -1,9 +1,9 @@
-//! Byte-level DFAs compiled ahead of time from bounded-depth (`d <= 4`) depot
+//! Byte-level DFAs compiled ahead of time from bounded-depth (`d <= 4`) MCP
 //! tool-argument schemas (FS-701 §4.2.1: `<= 4,096` states), plus the
 //! `DINGO` forward/backward reachability trellis over partially-masked
 //! sequences.
 //!
-//! The schema language covers what typed depot tool calls need: objects with a
+//! The schema language covers what typed MCP tool calls need: objects with a
 //! fixed key order, string enums, booleans, bounded unsigned integers and
 //! nested objects. The accepted language is canonical compact JSON, padded
 //! with [`PAD`] bytes to the block length.

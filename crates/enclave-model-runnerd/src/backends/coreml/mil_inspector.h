@@ -13,8 +13,7 @@ extern "C" {
 // Returns 0 on success, or non-zero if hook denies an op.
 typedef int (*mil_admit_hook_t)(int op_family, void *context);
 
-int mil_inspect_operations(const char *const *op_names, size_t count,
-                           mil_admit_hook_t hook, void *context);
+int mil_inspect_operations(const char *const *op_names, size_t count, mil_admit_hook_t hook, void *context);
 
 #ifdef __cplusplus
 }

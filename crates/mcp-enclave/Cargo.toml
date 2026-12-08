@@ -1,7 +1,7 @@
 [package]
-name = "depot-enclave"
+name = "mcp-enclave"
 description = "Operator CLI: daemon lifecycle (dev + launchd), TUF refresh, model admission, custodian enrollment, audit verification"
-default-run = "depot-enclave"
+default-run = "mcp-enclave"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "depot-enclave"
+name = "mcp-enclave"
 path = "src/main.rs"
 
 [[bin]]
@@ -20,11 +20,21 @@ path = "src/bin/enclave-pack.rs"
 name = "enclave-cdp-browser"
 path = "src/bin/enclave-cdp-browser.rs"
 
+# Dev OIDC authority (L2 beta B5): the dev fleet's stand-in IdP, and the
+# installed fixture fleet's (B8.2, fixture builds only). It needs no
+# simulation code, so it has its own feature.
+[[bin]]
+name = "enclave-dev-oidc"
+path = "src/bin/enclave-dev-oidc.rs"
+required-features = ["dev-oidc"]
+
 [features]
 default = []
 # Development fleet (`--dev`): same-UID daemons with simulated custody
 # hardware. Never enabled for release / signed builds (GAP-03).
-simulation = ["enclave-custody-vaultd/simulation", "enclave-zk-auditor/simulation", "enclave-agent-runtime/simulation"]
+simulation = ["enclave-custody-vaultd/simulation", "enclave-zk-auditor/simulation", "enclave-agent-runtime/simulation", "dev-oidc"]
+# Builds the dev OIDC authority binary only; enables no simulation.
+dev-oidc = []
 
 [dependencies]
 enclave-core = { path = "../enclave-core" }
@@ -45,9 +55,15 @@ sha2.workspace = true
 ed25519-dalek.workspace = true
 rand_core.workspace = true
 libc.workspace = true
+# Dev fleet L2 seed (`dev_seed`): node certificates and its QUIC runtime.
+rcgen.workspace = true
+tokio.workspace = true
+# Dev OIDC authority (`dev_oidc`): broker wire format and passphrase verifier.
+ciborium.workspace = true
+ring.workspace = true
 
 [dev-dependencies]
-depot-enclave = { path = ".", features = ["simulation"] }
+mcp-enclave = { path = ".", features = ["simulation"] }
 
 [lints]
 workspace = true

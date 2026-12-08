@@ -1,0 +1,210 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "checked_at_utc": "2026-11-11T23:42:08.293242+00:00",
+  "scope": "Two-pass documentation audit and structural validation only. Synthetic controls are not Lean/Rust/native tests or implemented proof claims.",
+  "content_review": "AUDIT.md",
+  "reviewer": "coordinating Codex agent; same author for both passes; no independent-review claim",
+  "content_passes": [
+    {
+      "pass": 1,
+      "scope": "completeness/contracts/consistency",
+      "status": "PASS",
+      "findings_corrected": [
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D05",
+        "D06",
+        "D07",
+        "D08"
+      ]
+    },
+    {
+      "pass": 2,
+      "scope": "source-based semantic boundaries and composition",
+      "status": "PASS",
+      "findings_corrected": [
+        "D09",
+        "D10",
+        "D11",
+        "D12",
+        "D13",
+        "D14",
+        "D15",
+        "D16",
+        "D17",
+        "D18"
+      ]
+    }
+  ],
+  "integrity_check": {
+    "status": "PASS",
+    "scope": "Documentation integrity only; no Lean/Rust/native execution or proof closure.",
+    "checked_at_utc": "2026-11-11T23:42:08.293121+00:00",
+    "areas": 20,
+    "slices": 57,
+    "area_slices": 53,
+    "kinds": {
+      "proof": 51,
+      "infrastructure": 1,
+      "native": 2,
+      "design": 1,
+      "audit": 2
+    },
+    "proposed_not_implemented_declarations": 51,
+    "source_symbols": 116,
+    "source_anchors": 120,
+    "existing_commands_checked_statically": 37,
+    "existing_cargo_integration_targets": 17,
+    "markdown_links": 144,
+    "inline_paths": 152,
+    "current_baseline_hashes": 462,
+    "checks": [
+      "area/slice/kind completeness",
+      "dependencies including conditional edges",
+      "dossier contracts and future declaration references",
+      "source symbol locations",
+      "existing regression command targets",
+      "links and whitespace",
+      "JSON schema local references",
+      "current source snapshot hashes"
+    ]
+  },
+  "schema_metaschema_check": "PASS",
+  "jsonschema_version": "4.26.0",
+  "schema_fixture_controls": [
+    {
+      "case": "planned unmeasured record",
+      "expected": "ACCEPT",
+      "observed": "ACCEPT",
+      "status": "PASS"
+    },
+    {
+      "case": "complete proof record structure",
+      "expected": "ACCEPT",
+      "observed": "ACCEPT",
+      "status": "PASS"
+    },
+    {
+      "case": "missing theorem",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "zero matched cases",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "missing semantic mutation",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "missing second audit",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "unfulfilled obligation",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "blocked required test",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "PASS without observed exit",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "failed required regression",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "proof relabeled design",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "unregistered task ID",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "native closure without host evidence",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "complete native record structure",
+      "expected": "ACCEPT",
+      "observed": "ACCEPT",
+      "status": "PASS"
+    }
+  ],
+  "documentation_integrity_mutations": [
+    {
+      "case": "dependency cycle",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "removed slice",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "missing negative cases",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "unbound source symbol",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "missing test target",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    },
+    {
+      "case": "stale source hash",
+      "expected": "REJECT",
+      "observed": "REJECT",
+      "status": "PASS"
+    }
+  ],
+  "implementation_or_proof_areas_closed": 0,
+  "product_test_suites_run": false,
+  "native_tests_run": false,
+  "current_snapshot": "audit-baseline.json",
+  "snapshot_sha256": "0f7ee91b09df8845f944e6c94e6485c0deefa606c2c327d3434b9592b679a8aa",
+  "historical_evidence_preserved": [
+    "baseline.json",
+    "authoring-checks.json"
+  ]
+}

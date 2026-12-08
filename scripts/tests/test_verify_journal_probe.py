@@ -2,7 +2,6 @@
 
 This does not run verify-install, sudo, Seatbelt, launchd or any host mutation.
 """
-
 import pathlib
 import shlex
 import subprocess
@@ -30,16 +29,9 @@ class JournalProbeOwnership(unittest.TestCase):
 
     def invoke(self, *prefix):
         return subprocess.run(
-            [
-                "/bin/sh",
-                "-c",
-                self.helper + '\njournal_probe_write "$@"\n',
-                "probe-fixture",
-                str(self.directory),
-                *prefix,
-            ],
-            capture_output=True,
-            timeout=5,
+            ["/bin/sh", "-c", self.helper + '\njournal_probe_write "$@"\n',
+             "probe-fixture", str(self.directory), *prefix],
+            capture_output=True, timeout=5,
         )
 
     def wrapper(self, body):
@@ -64,10 +56,8 @@ class JournalProbeOwnership(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         for path, stat in before.items():
             after = path.lstat()
-            self.assertEqual(
-                (after.st_dev, after.st_ino, after.st_mode),
-                (stat.st_dev, stat.st_ino, stat.st_mode),
-            )
+            self.assertEqual((after.st_dev, after.st_ino, after.st_mode),
+                             (stat.st_dev, stat.st_ino, stat.st_mode))
 
     def test_creation_refusal_never_adopts_or_deletes_existing_probe(self):
         sentinel = self.directory / ".depot-verify.existing"
@@ -105,18 +95,16 @@ class JournalProbeOwnership(unittest.TestCase):
         sentinel = self.root / "foreign sentinel"
         sentinel.write_bytes(b"never delete through a generated-name prefix")
         for value in [
-            str(
-                self.directory / ".depot-verify.A1b2C3d4" / ".." / ".." / sentinel.name
-            ),
+            str(self.directory / ".depot-verify.A1b2C3d4" /
+                ".." / ".." / sentinel.name),
             str(self.directory / ".depot-verify.A1b2C3d4") +
                 "\n" + str(sentinel),
         ]:
             prefix = self.wrapper("printf '%s\\n' " + shlex.quote(value))
             result = self.invoke(prefix)
             self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertEqual(
-                sentinel.read_bytes(), b"never delete through a generated-name prefix"
-            )
+            self.assertEqual(sentinel.read_bytes(),
+                             b"never delete through a generated-name prefix")
 
 
 if __name__ == "__main__":

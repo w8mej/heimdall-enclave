@@ -48,6 +48,7 @@ zeroize.workspace = true
 unicode-normalization.workspace = true
 libc.workspace = true
 x509-parser.workspace = true
+ring.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true

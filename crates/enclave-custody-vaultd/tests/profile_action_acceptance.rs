@@ -187,7 +187,7 @@ fn intent(profile: Profile, action: ActionClass) -> IntentPayloadV1 {
     IntentPayloadV1 {
         v: 1, schema_version: Some("enclave.intent.v1".into()), action_class: action, profile,
         data_class: None, spiffe_id: "spiffe://corporate.internal/enclave/uid/704".into(),
-        tool_name: "depot://software/action".into(), target_namespace: Some("dev-billing".into()),
+        tool_name: "mcp://software/action".into(), target_namespace: Some("dev-billing".into()),
         human_summary_trusted: Some("Synthetic profile acceptance".into()), row_count_bound: Some(1),
         arguments_jcs_sha256: Some(hex::encode([0xab; 32])), canonical_arguments_blake3: hex::encode([0xcd; 32]),
         model_blake3: None, policy_blake3: hex::encode([0xef; 32]), qif_millibits_delta: Some(0), custody_grant: None,
@@ -500,7 +500,7 @@ fn software_a4_inherits_oidc_for_every_profile() {
 fn software_org_root_inherits_quorum_for_hardware_profiles() {
     for profile in [Profile::L2, Profile::L3] {
         let mut intent = intent(profile, ActionClass::A4);
-        intent.tool_name = "depot://tuf/publish".into(); intent.target_namespace = Some("tuf".into());
+        intent.tool_name = "mcp://tuf/publish".into(); intent.target_namespace = Some("tuf".into());
         intent.required_factors = required_factors(profile, ActionClass::A4, true).into_iter().collect();
         assert!(intent.is_org_root_mutation());
         for condition in ["valid", "no_policy", "no_signatures", "too_few", "wrong_intent"] {

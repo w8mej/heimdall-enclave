@@ -3,7 +3,7 @@ package agent.authz
 import rego.v1
 
 # ==============================================================================
-# depot Authorization Policy — v1.0-Legacy (OPA/Rego) reference prototype
+# MCP Authorization Policy — v1.0-Legacy (OPA/Rego) reference prototype
 # Generation: v1.0-Legacy (ADR-008: the v3.0 target is Cedar + PoP-Biscuit, not Rego)
 #
 # Remediates F-037 / F-039:
@@ -13,11 +13,11 @@ import rego.v1
 #     resolve to the same canonical tool and the same SQL validator.
 #   * SQL is NEVER validated with contains()/substring checks. Rego cannot parse SQL, so the
 #     caller MUST attach `input.resource.sql_ast_verdict` from the recursive-descent AST guard
-#     (depot/sql_guard.py; sqlparser-rs in v3.0). The verdict is bound to the exact query text
+#     (mcp/sql_guard.py; sqlparser-rs in v3.0). The verdict is bound to the exact query text
 #     by `sql_sha256`, so a verdict for one query cannot be replayed for another.
 #   * SPIFFE trust domain and Apple Team ID are parameters (data.config.*).
 #
-# Tests: policies/depot_authz_test.rego  (opa test policies/ -v)
+# Tests: policies/mcp_authz_test.rego  (opa test policies/ -v)
 # ==============================================================================
 
 default allow := false

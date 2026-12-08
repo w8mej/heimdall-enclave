@@ -4,7 +4,7 @@
 //! decides on is derived here, never taken from the caller:
 //!
 //! * the tool's action class, sink clearance, namespace, root-mutation flag,
-//!   slot kinds, row bound and QIF charge come from the signed depot lock
+//!   slot kinds, row bound and QIF charge come from the signed MCP lock
 //!   ([`ToolRegistry`]); unannotated tools are default-conservative;
 //! * input labels come from the capability heap;
 //! * "now" is read from the enclave's own clocks;
@@ -361,7 +361,7 @@ pub enum IfcRequest {
         /// Source URI.
         source_uri: String,
     },
-    /// Wrap an depot tool return.
+    /// Wrap an MCP tool return.
     IngestToolOutput {
         /// Server.
         server: String,
@@ -376,7 +376,7 @@ pub enum IfcRequest {
         /// Canonical source URI (fallback entity key).
         source_uri: String,
     },
-    /// Authorize one depot / A2A tool call.
+    /// Authorize one MCP / A2A tool call.
     AuthorizeToolCall {
         /// Server.
         server: String,
@@ -527,7 +527,7 @@ pub struct IfcConfig {
     pub policy_key: SigningKey,
     /// Biscuit authorizer limits.
     pub limits: AuthorizerLimits,
-    /// Signed depot lock.
+    /// Signed MCP lock.
     pub registry: ToolRegistry,
     /// Cedar bundle (`None`: the embedded default).
     pub cedar: Option<CedarEngine>,
@@ -831,8 +831,8 @@ impl IfcService {
             .map(|t| {
                 let raw = t
                     .name
-                    .strip_prefix("depot://")
-                    .ok_or_else(|| err!(EINVAL, "ROOT_TOOL_NAME", "expected depot URI"))?;
+                    .strip_prefix("mcp://")
+                    .ok_or_else(|| err!(EINVAL, "ROOT_TOOL_NAME", "expected MCP URI"))?;
                 let (server, name) = raw
                     .split_once('/')
                     .ok_or_else(|| err!(EINVAL, "ROOT_TOOL_NAME", "expected server/tool"))?;
@@ -1099,7 +1099,7 @@ impl IfcService {
         let ev = json!({"event": "TOOL_CALL", "slot": slot, "tool": r.request.tool.name, "annotated": r.tool.annotated, "rows": r.request.row_count,
                         "qif_mb": if d.allow { r.request.qif_mb } else { 0 },
                         "decision": if d.allow {"ALLOW"} else {"DENY"}, "cedar": d.cedar_allow, "biscuit": d.biscuit_allow,
-                        "hw_d_jcs": stepup.as_ref().map(|s| s.d_jcs.clone()), "depot_lock_blake3": self.registry.lock_blake3(), "eval_ns": d.eval_ns});
+                        "hw_d_jcs": stepup.as_ref().map(|s| s.d_jcs.clone()), "mcp_lock_blake3": self.registry.lock_blake3(), "eval_ns": d.eval_ns});
         if let Some(j) = st.journal.as_mut() {
             j.append_at(&slot_epoch, slot, ev)?;
         }
@@ -1516,7 +1516,13 @@ impl IfcService {
             // A failed remote exit leaves local memory already sterile. A
             // retry must not manufacture quarantine by replaying SleepOrLock
             // from SterileWiped. Existing quarantine is never cleared here.
-            if st.flow_gate.state()!=crate::flow_fsm::FlowState::SterileWiped {
+            // A runtime that never accepted a plan (PlanCompileT1, e.g. a
+            // screen lock before the first turn after a restart) has nothing
+            // to sterilize either; the transition table leaves that move
+            // undefined, so replaying it would quarantine an idle runtime.
+            let idle=matches!(st.flow_gate.state(),
+                crate::flow_fsm::FlowState::SterileWiped|crate::flow_fsm::FlowState::PlanCompileT1);
+            if !idle {
                 let _=st.flow_gate.on(crate::flow_fsm::FlowEvent::SleepOrLock);
             }
             for root in st.turns.emergency_wipe(){st.delegation.retire_root(root);}
@@ -1565,7 +1571,7 @@ impl IfcService {
                 fail!(EPERM, "POLICY_SLI_OPERATOR_ONLY");
             }
             let mut snapshot = st.pdp.policy_sli_snapshot();
-            snapshot.depot_lock_blake3 = self.registry.lock_blake3().to_owned();
+            snapshot.mcp_lock_blake3 = self.registry.lock_blake3().to_owned();
             snapshot.dev_same_uid = st.dev_same_uid;
             return Ok(IfcResponse::PolicySli(snapshot));
         }
@@ -1677,7 +1683,7 @@ impl IfcService {
                     boot_epoch_id: st.seq.boot_epoch_id().into(),
                     rpc_seq_u64: st.seq.current(),
                     state: format!(
-                        "profile={} handles={} cedar_bundle={} depot_lock={} qif_ledger={} ssm_cleanup_pending={}",
+                        "profile={} handles={} cedar_bundle={} mcp_lock={} qif_ledger={} ssm_cleanup_pending={}",
                         st.profile,
                         st.heap.len(),
                         hex::encode(st.pdp.cedar_bundle_blake3()),

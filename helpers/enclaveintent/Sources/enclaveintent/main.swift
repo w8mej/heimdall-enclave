@@ -12,6 +12,7 @@ class HelperDelegate: NSObject, NSApplicationDelegate {
     var activeSheet: IntentSheet?
     var activeDisplay: SecureDisplayPanel?
     var activePin: SecurePinSheet?
+    var hidRelay: HIDRelay?
     var screenLockObserver: NSObjectProtocol?
     var sessionResignObserver: NSObjectProtocol?
     private let screenLockQueue = DispatchQueue(label: "enclave-intent.screen-lock")
@@ -36,7 +37,7 @@ class HelperDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.activeSheet?.cancelForSessionChange()
+            self?.activeSheet?.cancelForScreenLock()
             self?.activeDisplay?.dismiss()
             self?.activePin?.cancel()
             let supPath: String
@@ -44,7 +45,9 @@ class HelperDelegate: NSObject, NSApplicationDelegate {
                 // Lock notifications remain within the immutable selected target.
                 supPath = target.supervisorSocket
             } else {
-                supPath = self?.supervisorSocketPath ?? "/var/run/enclave/supervisor/supervisor.sock"
+                // The supervisor's screen-lock socket; its primary socket
+                // admits UID 702 only.
+                supPath = self?.supervisorSocketPath ?? "/var/run/enclave/session-lock/session-lock.sock"
             }
             self?.queueSupervisorScreenLocked(supervisorSocketPath: supPath)
         }
@@ -58,10 +61,19 @@ class HelperDelegate: NSObject, NSApplicationDelegate {
 
         if let path = socketPath {
             startServer(at: path)
+            startHIDRelay(besideIntentSocket: path)
         } else {
             fputs("enclave-intent: no --socket specified, exiting\n", stderr)
             exit(1)
         }
+    }
+
+    /// The GUI session's lock state, as loginwindow publishes it in the
+    /// CoreGraphics session dictionary (`CGSSessionScreenIsLocked`, present
+    /// and true only while locked).
+    static func sessionScreenIsLocked() -> Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (session["CGSSessionScreenIsLocked"] as? Bool) == true
     }
 
     deinit {
@@ -76,9 +88,30 @@ class HelperDelegate: NSObject, NSApplicationDelegate {
         screenLockGuard.unlock()
         screenLockQueue.async { [self] in
             defer { screenLockGuard.lock(); screenLockPending = false; screenLockGuard.unlock() }
-            do { try ScreenLockRelay.deliver(to: supervisorSocketPath) }
-            catch { fputs("enclave-intent: SCREEN_LOCK_WIPE_UNCONFIRMED\n", stderr) }
+            // The supervisor may be restarting, or a daemon may have missed
+            // with kill on miss off; a later fan-out can still complete.
+            for attempt in 1...ScreenLockRelay.attempts {
+                do { try ScreenLockRelay.deliver(to: supervisorSocketPath); return }
+                catch {
+                    let final = attempt == ScreenLockRelay.attempts
+                    fputs("enclave-intent: \(final ? "SCREEN_LOCK_WIPE_UNCONFIRMED" : "SCREEN_LOCK_WIPE_RETRY") reason=\(error) attempt=\(attempt)\n", stderr)
+                    if !final { Thread.sleep(forTimeInterval: ScreenLockRelay.retryDelay) }
+                }
+            }
         }
+    }
+
+    /// Installed custody reaches the YubiKey through this session (B8).
+    /// Dedicated targets and the same-UID development fleet open HID natively.
+    func startHIDRelay(besideIntentSocket requestedPath: String) {
+        #if !depot_DEV_SAME_UID
+        guard DeploymentTargetContext.selected == nil else { return }
+        let intentPath = requestedPath == "/var/run/enclave/intent/intent.sock"
+            ? "/var/run/enclave/intent/\(getuid())/intent.sock" : requestedPath
+        let path = (intentPath as NSString).deletingLastPathComponent + "/" + HIDRelay.socketName
+        let relay = HIDRelay(path: path, nativeTestMode: nativeTestMode)
+        if relay.start() { hidRelay = relay }
+        #endif
     }
 
     func startServer(at requestedPath: String) {
@@ -241,6 +274,18 @@ class HelperDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // A locked screen cannot show the sheet; answer at once rather than
+        // letting custody's request wait out its deadline.
+        if Self.sessionScreenIsLocked() {
+            var encoded = BiometricOutcome.screenLocked.encode()
+            let (deadline, overflow) = prompt.tStartNs.addingReportingOverflow(10_000_000_000)
+            if !overflow { try? HelperWire.writeFrame(clientFd, encoded, deadline: deadline) }
+            close(clientFd)
+            _ = payload.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) }
+            _ = encoded.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) }
+            return
+        }
+
         let sheet = IntentSheet(prompt: prompt, testOcclusion: self.testOcclusion)
         self.activeSheet = sheet
         sheet.present { [weak self] outcome in
@@ -312,6 +357,11 @@ class HelperDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 }
+
+// A peer that hangs up mid-write must fail that write (EPIPE; every write
+// path checks), never end the process: this helper also hosts the YubiKey
+// relay, so its death fails a ceremony as YUBIKEY_RELAY_UNAVAILABLE.
+signal(SIGPIPE, SIG_IGN)
 
 // Select protected configuration before NSApplication, test fixtures, sockets,
 // notifications or peer actions. Selection also closes the configured argv set.

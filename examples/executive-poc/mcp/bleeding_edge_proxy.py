@@ -16,7 +16,7 @@ Remediations (ADVERSARIAL_SPEC_REVIEW_2026-11-04):
   F-005  Explicit simulation banner; the hardcoded mock "SEP" key literal is removed;
          every matched clinical trigger span is redacted (previously only the literal
          phrase "diagnosed with schizophrenia" was replaced, leaking "bipolar"/"cardiac").
-  F-037  SQL validated by depot/sql_guard.py instead of substring checks.
+  F-037  SQL validated by mcp/sql_guard.py instead of substring checks.
 """
 
 import asyncio
@@ -29,19 +29,17 @@ import re
 import sys
 import time
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, Any, Tuple, Optional, List
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
-from depot.sql_guard import validate_select  # noqa: E402
+from mcp.sql_guard import validate_select  # noqa: E402
 
-SIMULATION_BANNER = (
-    "WARNING: SIMULATION ONLY — MOCK KEYS & MOCK REGEX; DO NOT USE ON REAL DATA."
-)
+SIMULATION_BANNER = "WARNING: SIMULATION ONLY — MOCK KEYS & MOCK REGEX; DO NOT USE ON REAL DATA."
 print(SIMULATION_BANNER, file=sys.stderr)
 
-logging.basicConfig(level=logging.INFO, format="%(message)s")
+logging.basicConfig(level=logging.INFO, format='%(message)s')
 logger = logging.getLogger("bleeding_edge_enclave")
 
 
@@ -56,12 +54,10 @@ class InProcessCedarPolicyEngine:
         self.role_capabilities = {
             "developer_l1": {"search_docs", "format_code"},
             "developer_l2": {"search_docs", "format_code", "query_customer_db"},
-            "sre_fellow": {"*"},
+            "sre_fellow": {"*"}
         }
 
-    def evaluate(
-        self, principal: Dict[str, Any], action: str, resource: Dict[str, Any]
-    ) -> Tuple[bool, str, float]:
+    def evaluate(self, principal: Dict[str, Any], action: str, resource: Dict[str, Any]) -> Tuple[bool, str, float]:
         """Evaluates policy in-process with microsecond precision."""
         start = time.perf_counter()
 
@@ -71,31 +67,17 @@ class InProcessCedarPolicyEngine:
         # 1. Capability Check
         if "*" not in allowed_actions and action not in allowed_actions:
             elapsed_us = (time.perf_counter() - start) * 1_000_000
-            return (
-                False,
-                f"Principal '{role}' lacks capability for action '{action}'.",
-                elapsed_us,
-            )
+            return False, f"Principal '{role}' lacks capability for action '{action}'.", elapsed_us
 
         # 2. AST and Projection Constraints for Database Tools (recursive-descent guard, F-037)
         if action == "query_customer_db":
-            verdict = validate_select(
-                resource.get("query", ""), resource.get("max_records", 0)
-            )
+            verdict = validate_select(resource.get("query", ""), resource.get("max_records", 0))
             if not verdict.valid:
                 elapsed_us = (time.perf_counter() - start) * 1_000_000
-                return (
-                    False,
-                    f"SQL AST guard rejected query: {verdict.reason}",
-                    elapsed_us,
-                )
+                return False, f"SQL AST guard rejected query: {verdict.reason}", elapsed_us
 
         elapsed_us = (time.perf_counter() - start) * 1_000_000
-        return (
-            True,
-            "Authorized by simulated in-process policy engine (not Cedar).",
-            elapsed_us,
-        )
+        return True, "Authorized by simulated in-process policy engine (not Cedar).", elapsed_us
 
 
 class CryptographicCanaryTripwire:
@@ -114,14 +96,12 @@ class CryptographicCanaryTripwire:
     def mint_canary(self, record_id: str) -> str:
         """Mints a verifiable cryptographic honeytoken bound to record ID."""
         ts = str(int(time.time()))
-        digest = hmac.new(
-            self._key, f"{record_id}:{ts}".encode(), hashlib.sha256
-        ).hexdigest()[:16]
+        digest = hmac.new(self._key, f"{record_id}:{ts}".encode(), hashlib.sha256).hexdigest()[:16]
         canary_token = f"CNRY_SEP_{digest}"
         self.active_canaries[canary_token] = {
             "record_id": record_id,
             "created_at": ts,
-            "tripped": False,
+            "tripped": False
         }
         return canary_token
 
@@ -143,21 +123,17 @@ class NeuralContextualDLP:
 
     # Phrases whose *object* is clinical: redact the phrase and the following clause.
     _CLAUSE_TRIGGERS = re.compile(
-        r"(?i)\b(diagnosed with|prescribed|history of|treated for|suffers from|admitted for)\s+[^.;,\n]+"
-    )
+        r"(?i)\b(diagnosed with|prescribed|history of|treated for|suffers from|admitted for)\s+[^.;,\n]+")
     # Standalone clinical terms: redact the term itself wherever it appears.
     _TERMS = re.compile(
         r"(?i)\b(schizophreni\w*|bipolar\w*|cardiac\w*|psychiatric\w*|depress\w*|arrhythmi\w*|"
-        r"diabet\w*|oncolog\w*|hiv|sertraline|\d+\s?mg)\b"
-    )
+        r"diabet\w*|oncolog\w*|hiv|sertraline|\d+\s?mg)\b")
     _FIN = re.compile(r"(?i)\b(account balance|salary)\b")
 
     @classmethod
     def classify_and_scrub(cls, text: str) -> Tuple[str, List[str]]:
         flags: List[str] = []
-        scrubbed, n1 = cls._CLAUSE_TRIGGERS.subn(
-            lambda m: f"{m.group(1)} [REDACTED_CLINICAL_C4]", text
-        )
+        scrubbed, n1 = cls._CLAUSE_TRIGGERS.subn(lambda m: f"{m.group(1)} [REDACTED_CLINICAL_C4]", text)
         scrubbed, n2 = cls._TERMS.subn("[REDACTED_CLINICAL_C4]", scrubbed)
         if n1 or n2:
             flags.append("HEALTH_DATA_RESTRICTED_C4")
@@ -179,14 +155,16 @@ class DualLLMEnclaveCoordinator:
         self.neural_dlp = NeuralContextualDLP()
 
     async def execute_secure_workflow(
-        self, user_prompt: str, principal: Dict[str, Any], mock_tool_executor
+        self,
+        user_prompt: str,
+        principal: Dict[str, Any],
+        mock_tool_executor
     ) -> Dict[str, Any]:
         """
         Executes an end-to-end user query through the Dual-LLM boundary.
         """
         workflow_id = str(uuid.uuid4())
-        logger.info(
-            f"\n[WORKFLOW START: {workflow_id[:8]}] User: '{user_prompt}'")
+        logger.info(f"\n[WORKFLOW START: {workflow_id[:8]}] User: '{user_prompt}'")
 
         # ----------------------------------------------------------------------
         # Step 1: Privileged Orchestrator decides tool invocation
@@ -195,21 +173,15 @@ class DualLLMEnclaveCoordinator:
         tool_action = "query_customer_db"
         tool_args = {
             "query": "SELECT customer_id, name, medical_notes FROM customers WHERE id = '1001'",
-            "max_records": 5,
+            "max_records": 5
         }
-        logger.info(
-            f" -> [Privileged Orchestrator] Plan: Invoke '{tool_action}' with parameters: {tool_args}"
-        )
+        logger.info(f" -> [Privileged Orchestrator] Plan: Invoke '{tool_action}' with parameters: {tool_args}")
 
         # ----------------------------------------------------------------------
         # Step 2: In-Process Cedar Microsecond Policy Evaluation
         # ----------------------------------------------------------------------
-        allowed, reason, eval_us = self.policy_engine.evaluate(
-            principal, tool_action, tool_args
-        )
-        logger.info(
-            f" -> [Cedar Engine] Decision: {'ALLOW' if allowed else 'DENY'} ({eval_us:.2f} µs) - {reason}"
-        )
+        allowed, reason, eval_us = self.policy_engine.evaluate(principal, tool_action, tool_args)
+        logger.info(f" -> [Cedar Engine] Decision: {'ALLOW' if allowed else 'DENY'} ({eval_us:.2f} µs) - {reason}")
 
         if not allowed:
             return {"error": f"Policy Violation: {reason}", "latency_us": eval_us}
@@ -224,29 +196,22 @@ class DualLLMEnclaveCoordinator:
         # ----------------------------------------------------------------------
         canary = self.tripwire.mint_canary(record_id="1001")
         raw_tool_output["_enclave_canary"] = canary
-        logger.info(
-            f" -> [Canary Tripwire] Minted SIMULATION_ONLY honeytoken: '{canary}'"
-        )
+        logger.info(f" -> [Canary Tripwire] Minted SIMULATION_ONLY honeytoken: '{canary}'")
 
         # ----------------------------------------------------------------------
         # Step 5: Apple Neural Engine (ANE) Contextual Semantic DLP
         # ----------------------------------------------------------------------
         notes = raw_tool_output.get("medical_notes", "")
-        scrubbed_notes, semantic_flags = self.neural_dlp.classify_and_scrub(
-            notes)
+        scrubbed_notes, semantic_flags = self.neural_dlp.classify_and_scrub(notes)
         raw_tool_output["medical_notes"] = scrubbed_notes
         if "name" in raw_tool_output:
             raw_tool_output["name"] = "[REDACTED_NAME_C3]"
-        logger.info(
-            f" -> [Simulated Semantic Guard] Processed notes. Scrubbed flags: {semantic_flags}"
-        )
+        logger.info(f" -> [Simulated Semantic Guard] Processed notes. Scrubbed flags: {semantic_flags}")
 
         # ----------------------------------------------------------------------
         # Step 6: Quarantined Synthesis Worker (Processes data, ZERO tool rights)
         # ----------------------------------------------------------------------
-        logger.info(
-            " -> [Quarantined Synthesizer] Ingesting data (simulated; no Seatbelt profile is applied)..."
-        )
+        logger.info(" -> [Quarantined Synthesizer] Ingesting data (simulated; no Seatbelt profile is applied)...")
 
         # Simulation of Quarantined Model generating answer
         synthesized_answer = (
@@ -259,23 +224,17 @@ class DualLLMEnclaveCoordinator:
         # ----------------------------------------------------------------------
         tripped_canary = self.tripwire.scan_for_canary_trip(synthesized_answer)
         if tripped_canary:
-            logger.error(
-                f"[SECURITY ALERT] Canary '{tripped_canary}' detected in output! Simulated circuit breaker tripped."
-            )
-            return {
-                "error": "Exfiltration Circuit Breaker Tripped: Unauthorized token detected."
-            }
+            logger.error(f"[SECURITY ALERT] Canary '{tripped_canary}' detected in output! Simulated circuit breaker tripped.")
+            return {"error": "Exfiltration Circuit Breaker Tripped: Unauthorized token detected."}
 
         logger.info(" -> [Canary Check] Zero honeytoken leakage detected.")
-        logger.info(
-            f"[WORKFLOW COMPLETE] Final Answer Returned: '{synthesized_answer}'"
-        )
+        logger.info(f"[WORKFLOW COMPLETE] Final Answer Returned: '{synthesized_answer}'")
 
         return {
             "status": "SUCCESS",
             "policy_eval_latency_us": eval_us,
             "answer": synthesized_answer,
-            "semantic_flags": semantic_flags,
+            "semantic_flags": semantic_flags
         }
 
 
@@ -292,7 +251,7 @@ async def _demo():
         return {
             "customer_id": "CUST_1001",
             "name": "Jane Doe",  # mock raw tool input; scrubbed before output
-            "medical_notes": "Patient was diagnosed with bipolar disorder, has a cardiac condition and was prescribed 20mg medication.",
+            "medical_notes": "Patient was diagnosed with bipolar disorder, has a cardiac condition and was prescribed 20mg medication."
         }
 
     # Scenario 1: Authorized Developer L2 invoking query
@@ -300,7 +259,7 @@ async def _demo():
     res1 = await coordinator.execute_secure_workflow(
         user_prompt="Summarize customer 1001 clinical notes",
         principal=principal_ok,
-        mock_tool_executor=mock_tool,
+        mock_tool_executor=mock_tool
     )
     print("\nScenario 1 Result:", json.dumps(res1, indent=2))
 
@@ -315,8 +274,7 @@ async def _demo():
     print(f"Adversarial Output to scan: '{attack_output}'")
     tripped = coordinator.tripwire.scan_for_canary_trip(attack_output)
     if tripped:
-        print(
-            f"✔ [SIMULATED CIRCUIT BREAKER] Caught exfiltration of '{tripped}'.")
+        print(f"✔ [SIMULATED CIRCUIT BREAKER] Caught exfiltration of '{tripped}'.")
 
 
 if __name__ == "__main__":

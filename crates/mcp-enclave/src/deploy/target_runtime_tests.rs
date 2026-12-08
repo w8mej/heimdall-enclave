@@ -54,7 +54,7 @@ fn plan(t: &DeploymentTarget) -> TargetInstallPlan {
         "deployment_config_sha256":"a".repeat(64),"source_git_commit":"b".repeat(40),
         "source_manifest_sha256":"c".repeat(64),"source_input_count":1,"codesign_pins_sha256":"d".repeat(64),
         "staging_root":t.layout.staging_root,"external_provenance":"UNKNOWN","files":[
-            {"path":"bin/depot-enclave","sha256":"e".repeat(64),"size":1},
+            {"path":"bin/mcp-enclave","sha256":"e".repeat(64),"size":1},
             {"path":"codesign-pins.json","sha256":"d".repeat(64),"size":1}]})).unwrap();
     target_plan::describe(t, &"a".repeat(64), &raw).unwrap()
 }
@@ -269,7 +269,7 @@ fn payload_sequence_requires_exact_complete_target_descriptor_inventory_and_publ
         target_id: p.target_id.clone(),
         descriptor_sha256: "a".repeat(64),
         artifact_inventory_sha256: p.artifact_inventory_sha256.clone(),
-        published: vec![t.layout.binary_dir.join("depot-enclave")],
+        published: vec![t.layout.binary_dir.join("mcp-enclave")],
         selected_pins_sha256_unchanged: "f".repeat(64),
         installation_supported: false,
         qualified: false,

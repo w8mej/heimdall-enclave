@@ -343,8 +343,15 @@ fn held_cannot_decode_primary_control_verbs_and_never_waits_for_an_fd_for_them()
 #[test]
 fn extracted_production_roles_and_legacy_bare_revocation_remain_restricted() {
     let fixture = Fixture::new();
-    let primary =
-        super::super::primary_handler(fixture.root.clone(), false, 0, 501, tracker(), status());
+    let primary = super::super::primary_handler(
+        fixture.root.clone(),
+        false,
+        0,
+        Arc::new(|| Some(501)),
+        tracker(),
+        status(),
+        Arc::new(super::super::WipeChannels::new(&fixture.root, false, None)),
+    );
     let peer = ipc::PeerCredentials::local(702, 8702);
     assert!(primary(
         &peer,

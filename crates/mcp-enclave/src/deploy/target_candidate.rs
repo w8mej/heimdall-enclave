@@ -46,7 +46,7 @@ impl<'a> CandidateFileView<'a> {
 
 // Fixed packaging map, not request-controlled identifiers or executable names.
 const EXECUTABLES:[(&str,&str);9]=[
-    ("bin/depot-enclave","com.enterprise.enclave.ctl"),
+    ("bin/mcp-enclave","com.enterprise.enclave.ctl"),
     ("bin/enclave-model-runnerd","com.enterprise.enclave.adapter"),
     ("bin/enclave-swarm-syncd","com.enterprise.enclave.cas"),
     ("bin/enclave-apfs-broker","com.enterprise.enclave.apfs-broker"),

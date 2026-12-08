@@ -474,7 +474,7 @@ impl ZkService {
     }
 
     fn fence(&self) -> EnclaveResult<FenceGuard> {
-        if self.fence_pending.try_update(Ordering::SeqCst, Ordering::SeqCst,
+        if self.fence_pending.fetch_update(Ordering::SeqCst, Ordering::SeqCst,
             |value| value.checked_add(1)).is_err() {
             self.relay_failed.store(true, Ordering::SeqCst);
             fail!(EIO,"PROOF_FENCE_COUNT_EXHAUSTED");
@@ -482,7 +482,7 @@ impl ZkService {
         let pending = FenceGuard(self.fence_pending.clone());
         let _serial = self.release_serial.lock().map_err(|_| err!(EIO, "PROOF_RELEASE_LOCK"))?;
         // Overflow leaves admission permanently closed rather than reusing a token.
-        if self.release_generation.try_update(Ordering::SeqCst, Ordering::SeqCst,
+        if self.release_generation.fetch_update(Ordering::SeqCst, Ordering::SeqCst,
             |value| value.checked_add(1)).is_err() {
             self.relay_failed.store(true, Ordering::SeqCst);
             fail!(EIO, "PROOF_GENERATION_EXHAUSTED");
@@ -1124,6 +1124,13 @@ impl ZkService {
             enclave_core::ipc::attach_release_permit(self.release_permit(generation));
             return Ok(response);
         }
+        // B8.3: at logout every wipe but custody's blocked past the 1 s
+        // fan-out bound. ZK's wipe does nothing but take these locks and
+        // journal, so time each step; a killed daemon stops at the culprit.
+        let wipe_started = matches!(&req, ZkRequest::Wipe).then(std::time::Instant::now);
+        let mark = |step: &str| if let Some(t) = wipe_started {
+            eprintln!("ZK_WIPE_STEP step={step} elapsed_us={}", t.elapsed().as_micros());
+        };
         let _fence = if matches!(&req, ZkRequest::Wipe | ZkRequest::ReportFault(_)) {
             if peer.uid != 0 && peer.uid != enclave_core::ipc::geteuid() {
                 if matches!(&req, ZkRequest::Wipe) { fail!(EPERM,"WIPE_PEER_REJECTED"); }
@@ -1131,7 +1138,9 @@ impl ZkService {
             }
             Some(self.fence()?)
         } else { None };
+        mark("release_lock");
         let mut g = self.lock()?;
+        mark("state_lock");
         let st = &mut *g;
         let generation = self.release_generation.load(Ordering::SeqCst);
         // Authorized teardown must not depend on obtaining another audit
@@ -1389,7 +1398,13 @@ impl ZkService {
             "EMTE gate has no verified citation"
         );
         if let Some(e)=ev {
-            let audited = (|| { if let Some(j)=self.journal_writer()?.as_mut() {j.append(seq,e)?;} Ok(()) })();
+            let audited = (|| {
+                let mut writer = self.journal_writer()?;
+                mark("journal_lock");
+                if let Some(j)=writer.as_mut() {j.append(seq,e)?;}
+                mark("journal_synced");
+                Ok(())
+            })();
             if let Err(error) = audited {
                 if _fence.is_some() { self.latch_fence_debt(b"authorized wipe/fault audit append uncertain; reconcile before proving\n"); }
                 return Err(error);

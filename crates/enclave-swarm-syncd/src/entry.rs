@@ -1,5 +1,5 @@
 //! Daemon entry point (UID 702 `_enclavecas`): argument handling, peer wiring and the
-//! service loop, shared by the dedicated binary and `depot-enclave __daemon`.
+//! service loop, shared by the dedicated binary and `mcp-enclave __daemon`.
 
 use crate::service::{CasConfig, CasRequest, CasResponse, CasService};
 use enclave_core::daemon::DaemonId;
@@ -18,6 +18,10 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
             args.dev_same_uid,
             || crate::snapshot_broker::BrokerClient.require_ready(),
             || {
+                // B8.3: after a logout kill, CAS took about 3.5 minutes (5 s
+                // of CPU) to accept connections. Time each startup phase.
+                let started = std::time::Instant::now();
+                let phase = |name: &str| eprintln!("CAS_STARTUP phase={name} elapsed_ms={}", started.elapsed().as_millis());
                 let store = args
                     .get("store-dir")
                     .map(|s| resolve(&args.socket_dir, s))
@@ -54,6 +58,7 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
                         },
                     },
                 })?;
+                phase("service");
                 // The provisioned repository is transport only: the pinned/restored TUF
                 // client verifies signatures, hashes, freshness and rollback state. Loading
                 // it before binding avoids a fresh install/reboot bootstrap deadlock.
@@ -88,22 +93,31 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
                         }
                     }
                 }
+                phase("tuf");
                 svc.set_namespace_custody(std::sync::Arc::new(
                     crate::transport::custody::IpcNamespaceCustody::new(args.clone(),svc.namespace_release_serial())?,
                 ))?;
                 svc.enable_host_profile_floor(args.profile)?;
+                phase("custody");
                 // GAP-16: power / sleep / lock / yank wipe hook
                 register_cas_wipe(enclave_core::power::registry(), &svc);
                 let _power_mon = enclave_core::power::start_for_profile(
                     args.profile,
                     enclave_core::power::darwin::PowerMonitor::start,
                 )?;
+                phase("power");
                 // All required wipe registration precedes the first real QUIC
                 // listener, not only the later CAS IPC serving socket.
                 let _l2_seed = crate::transport::quic_seed::SeedListener::start(svc.clone())?;
+                phase("seed_listener");
                 let h = svc.clone();
                 Ok((
-                    move |p: &enclave_core::ipc::PeerCredentials, r: CasRequest| h.handle(p, r),
+                    move |p: &enclave_core::ipc::PeerCredentials, r: CasRequest| {
+                        // A supervisor wipe acknowledges once erased; its audit
+                        // line is synced right after the reply (2026-12-02).
+                        if matches!(&r, CasRequest::Wipe) { enclave_core::audit::defer_sync_until_reply(); }
+                        h.handle(p, r)
+                    },
                     (_l2_seed, _power_mon),
                 ))
             },

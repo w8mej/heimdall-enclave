@@ -1,5 +1,5 @@
 //! Daemon entry point (UID 704 `_enclaveifc`): argument handling, peer wiring and the
-//! service loop, shared by the dedicated binary and `depot-enclave __daemon`.
+//! service loop, shared by the dedicated binary and `mcp-enclave __daemon`.
 
 use std::sync::Mutex;
 
@@ -234,11 +234,11 @@ impl CustodyPort for RemoteCustody {
 
 fn load_registry(args: &DaemonArgs) -> EnclaveResult<ToolRegistry> {
     match args
-        .get("depot-lock-file")
+        .get("mcp-lock-file")
         .filter(|p| std::path::Path::new(p).exists())
     {
         Some(p) => ToolRegistry::load(
-            &std::fs::read(p).map_err(|e| enclave_core::err!(EIO, "depot_LOCK_READ", "{e}"))?,
+            &std::fs::read(p).map_err(|e| enclave_core::err!(EIO, "MCP_LOCK_READ", "{e}"))?,
         ),
         // No lock: every tool is default-conservative and no server is pinned,
         // so tool outputs are refused (fail closed) until one is installed.
@@ -253,7 +253,7 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
         enclave_core::fail!(EPERM, "LITERAL_EXPOSURE_STATE_REQUIRED",
             "production literal provenance requires --state-dir");
     }
-    enclave_core::host_config::require_profile_floor(
+    enclave_core::host_config::require_profile_floor_at_start(
         &args.socket_dir, args.profile, args.dev_same_uid,
     )?;
     let cfg = IfcConfig {
@@ -300,6 +300,9 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
         DaemonId::AgentRuntime,
         &args,
         move |p, r| {
+            // A supervisor wipe acknowledges once erased; its audit line is
+            // synced right after the reply (owner decision 2026-12-02).
+            if matches!(&r, IfcRequest::Wipe) { enclave_core::audit::defer_sync_until_reply(); }
             // Safety cleanup remains available even when trust/config expires.
             if !matches!(&r, IfcRequest::Wipe | IfcRequest::FinishTurn { .. } | IfcRequest::ReleaseHandles { .. }
                 | IfcRequest::CancelGatewaySubmission {..} | IfcRequest::RecoverGatewayTurns) {

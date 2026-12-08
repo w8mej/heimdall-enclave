@@ -2,10 +2,10 @@
 //! and explicit; it is not a production publisher or hardware assurance claim.
 use enclave_core::{ipc::PeerCredentials, profile::Profile};
 use enclave_swarm_syncd::service::{CasConfig, CasRequest, CasResponse, CasService};
-use depot_enclave::deploy::{
+use mcp_enclave::deploy::{
     EXIT_HYDRATION_FAILED, EXIT_HYDRATION_PENDING, EXIT_INSTALL_FAILED, EXIT_SUCCESS,
 };
-use depot_enclave::{
+use mcp_enclave::{
     ctl::Env,
     deploy::hydrate::{
         run_hydrate, run_hydrate_worker, run_worker_job_with_env, HydrationJob, HydrationStatus,
@@ -280,7 +280,7 @@ fn root_publication_is_readable_and_status_writable_by_actual_worker_uid() {
         assert_eq!((m.uid(), m.gid(), m.mode() & 0o777), (702, 8702, 0o600));
     }
     let run_as = |uid, gid| {
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_depot-enclave"));
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_mcp-enclave"));
         command
             .args([
                 "--profile",

@@ -1,6 +1,6 @@
 //! Integration and unit tests for Packet Filter anchor generation and supervisor watcher (FS-706 §4.3, Prompt 3).
 
-use depot_enclave::pf::{
+use mcp_enclave::pf::{
     inject_pf_conf, remove_pf_conf, render_anchors, render_cas_swarm_rules,
     render_llm_isolation_rules, CAS_SWARM_ANCHOR, LLM_ISOLATION_ANCHOR,
 };

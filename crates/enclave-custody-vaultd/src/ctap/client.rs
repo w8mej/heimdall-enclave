@@ -36,6 +36,21 @@ pub struct AuthenticatorInfo {
     pub firmware_version: u32,
     /// Algorithms supported (COSE IDs, e.g. -8 for EdDSA, -7 for ES256).
     pub algorithms: Vec<i64>,
+    /// `clientPin` option is true: a PIN is set on the device.
+    pub client_pin_set: bool,
+    /// `makeCredUvNotRqd` (CTAP 2.1): a non-discoverable credential can be
+    /// made without PIN/UV even with a PIN set.
+    pub make_cred_uv_not_rqd: bool,
+}
+
+impl AuthenticatorInfo {
+    /// True when `makeCredential` without a PIN/UV token will be refused
+    /// (`CTAP2_ERR_PUAT_REQUIRED`): a PIN is set, no built-in UV, and the
+    /// device does not waive UV for non-discoverable credentials. L1/L2 never
+    /// read a PIN (YKD-01), so such a device cannot be enrolled there.
+    pub fn demands_pin_for_make_credential(&self) -> bool {
+        self.client_pin_set && !self.built_in_uv && !self.make_cred_uv_not_rqd
+    }
 }
 
 /// A CTAP client bound to one allocated channel.
@@ -57,6 +72,9 @@ fn status_err(st: u8) -> enclave_core::EnclaveError {
         0x34 => err!(EACCES, "FIDO_PIN_AUTH_BLOCKED"),
         0x35 => err!(EACCES, "FIDO_PIN_NOT_SET"),
         0x38 => err!(EACCES, "FIDO_PIN_TOKEN_EXPIRED"),
+        // CTAP2_ERR_PUAT_REQUIRED: the device wants a PIN token this path
+        // never obtains (L1/L2 never read a PIN, YKD-01).
+        0x36 => err!(EPERM, "FIDO_DEVICE_DEMANDS_PIN"),
         status::CHANNEL_BUSY => err!(EAGAIN, "CTAP2_ERR_CHANNEL_BUSY"),
         s => err!(EIO, "CTAP2_ERROR", "status {s:#04x}"),
     }
@@ -193,6 +211,10 @@ impl<'a> CtapClient<'a> {
                 .is_some_and(|opts| cbor::boolean(cbor::tget(opts, "ep"))),
             firmware_version: u32::try_from(fw).map_err(|_| err!(EINVAL, "FIRMWARE_RANGE"))?,
             algorithms: algs,
+            client_pin_set: cbor::iget(&v, 4)
+                .is_some_and(|opts| cbor::boolean(cbor::tget(opts, "clientPin"))),
+            make_cred_uv_not_rqd: cbor::iget(&v, 4)
+                .is_some_and(|opts| cbor::boolean(cbor::tget(opts, "makeCredUvNotRqd"))),
         })
     }
 
@@ -893,6 +915,10 @@ fn enroll_attested_inner(
         fail!(EACCES, "ASSET_SETUP_CANCELLED");
     }
     let require_uv = profile == Profile::L3 && policy.is_some();
+    // Refuse before any touch: this credential write would need the PIN.
+    if !require_uv && info.demands_pin_for_make_credential() {
+        fail!(EPERM, "FIDO_DEVICE_DEMANDS_PIN", "PIN set without makeCredUvNotRqd; {profile:?} never reads a PIN");
+    }
     let never_cancelled = std::sync::atomic::AtomicBool::new(false);
     let token = if require_uv && !info.built_in_uv {
         let provider = pin_provider
@@ -1904,5 +1930,39 @@ mod scoped_deadline_and_enrollment_tests {
             before,
             "stale metadata must not create an orphan credential"
         );
+    }
+}
+
+#[cfg(test)]
+mod pin_demand_tests {
+    use super::*;
+
+    fn info(client_pin_set: bool, built_in_uv: bool, make_cred_uv_not_rqd: bool) -> AuthenticatorInfo {
+        AuthenticatorInfo {
+            versions: vec!["FIDO_2_1".into()],
+            extensions: vec!["hmac-secret".into()],
+            aaguid: [0; 16],
+            pin_uv_protocols: vec![2],
+            built_in_uv,
+            enterprise_attestation_enabled: false,
+            firmware_version: 0x050700,
+            algorithms: vec![-8, -7],
+            client_pin_set,
+            make_cred_uv_not_rqd,
+        }
+    }
+
+    #[test]
+    fn only_a_pin_set_device_without_uv_or_waiver_demands_a_pin() {
+        assert!(info(true, false, false).demands_pin_for_make_credential());
+        assert!(!info(true, false, true).demands_pin_for_make_credential(), "makeCredUvNotRqd waives it");
+        assert!(!info(true, true, false).demands_pin_for_make_credential(), "built-in UV");
+        assert!(!info(false, false, false).demands_pin_for_make_credential(), "no PIN set");
+    }
+
+    #[test]
+    fn puat_required_is_an_explicit_pin_demand_refusal() {
+        let e = status_err(0x36);
+        assert_eq!(e.reason, "FIDO_DEVICE_DEMANDS_PIN");
     }
 }

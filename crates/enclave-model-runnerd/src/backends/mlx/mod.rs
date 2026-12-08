@@ -20,6 +20,29 @@ pub mod rwkv7;
 /// `mlx_vjepa2_v1` artifact format and native-worker world-model backend.
 pub mod vjepa2;
 
+/// Whether this build of the runner can load an artifact declaring
+/// `backend` (its `enclave_adapter.backend` metadata). The native MLX
+/// backends are development backends: each refuses outside a debug build
+/// (`MLX_DEVELOPMENT_ONLY`). Publishers and `model admit` call this before
+/// any encryption or download, so a release (installed) fleet refuses a
+/// model it could never bind in seconds, not after hours of transfer.
+pub fn require_backend_available(backend: Option<&str>) -> EnclaveResult<()> {
+    match backend {
+        Some(name) if name.starts_with("mlx_") && !ENABLED => {
+            fail!(EPERM, "MLX_DEVELOPMENT_ONLY", "backend {name} runs only in development builds and installed fixture builds (fixture-mlx); this runner is neither")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether the native MLX backends may load in this build: development
+/// (debug) builds, and installed fixture builds (`fixture-mlx`, B8.2).
+pub const ENABLED: bool = cfg!(any(debug_assertions, feature = "fixture-mlx"));
+
+/// Where an installed fixture build finds the bundled worker when
+/// `depot_MLX_WORKER` is unset (root-owned; its libraries in `../lib`).
+pub const FIXTURE_WORKER: &str = "/opt/enterprise/enclave/bin/enclave-mlx-worker";
+
 extern "C" {
     fn mlx_construct_operator(
         op_family: c_int,

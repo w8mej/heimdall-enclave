@@ -117,7 +117,7 @@ impl Fixture {
     fn paths(&self) -> Vec<String> {
         let mut paths = vec!["codesign-pins.json".into()];
         for binary in [
-            "depot-enclave",
+            "mcp-enclave",
             "enclave-model-runnerd",
             "enclave-swarm-syncd",
             "enclave-apfs-broker",
@@ -192,6 +192,8 @@ impl Fixture {
             "enclave-policy.cedar.v1.json",
             "vk_manifest.json",
             "enclave-distribution-v1.json",
+            "enclave-calib-eval-v1.jsonl",
+            "enclave-rollup-trust-v1.json",
         ] {
             paths.push(format!("tuf/repo/{member}"));
         }
@@ -242,10 +244,10 @@ impl Fixture {
         load(&self.config).unwrap()
     }
     fn cli_source(&self) -> PathBuf {
-        self.target.layout.staging_root.join("bin/depot-enclave")
+        self.target.layout.staging_root.join("bin/mcp-enclave")
     }
     fn cli_destination(&self) -> PathBuf {
-        self.target.layout.binary_dir.join("depot-enclave")
+        self.target.layout.binary_dir.join("mcp-enclave")
     }
     fn preserved(&self) {
         assert_eq!(
@@ -363,7 +365,7 @@ fn publication_subset_never_includes_pins_or_launchd_jobs() {
         ("/protected/pins.json", false),
         ("/Library/LaunchDaemons/com.test.plist", false),
         ("/Library/LaunchAgents/com.test.plist", false),
-        ("/dedicated/bin/depot-enclave", true),
+        ("/dedicated/bin/mcp-enclave", true),
     ] {
         let entry = target_plan::CopyEntry {
             source: "/stage/file".into(),

@@ -70,6 +70,8 @@
 	<dict>
 		<key>MallocNanoZone</key>
 		<string>0</string>
+		<key>MallocLargeCache</key>
+		<string>0</string>
 	</dict>
 	<key>StandardOutPath</key>
 	<string>/var/log/enclave/zk/zk.log</string>

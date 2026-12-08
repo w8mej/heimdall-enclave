@@ -79,6 +79,28 @@ struct Args {
     /// system state at the Ingest -> Generate boundary and erases the prompt.
     #[arg(long)]
     anchor_mix_alpha: Option<f64>,
+
+    /// The checkpoint's licence as an SPDX expression, from its model card
+    /// (for example `MIT`, or `Apache-2.0 AND MIT` for a target plus head).
+    /// Without it the manifest keeps the template's `Apache-2.0`.
+    #[arg(long)]
+    license_spdx: Option<String>,
+
+    /// The licence permits redistribution, so L2 peers may seed the
+    /// encrypted artifact (FS-702 `may_seed`). Off by default.
+    #[arg(long)]
+    allow_p2p_seeding: bool,
+}
+
+/// An SPDX licence expression: identifiers joined by AND/OR/WITH, with
+/// parentheses. Refuses anything else, so the manifest never carries prose.
+fn valid_spdx(expr: &str) -> bool {
+    let tokens: Vec<&str> = expr.split([' ', '(', ')']).filter(|t| !t.is_empty()).collect();
+    let id = |t: &str| t.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.+".contains(&b))
+        && !matches!(t, "AND" | "OR" | "WITH");
+    // Identifiers alternate with operators: `id (op id)*`.
+    expr.len() <= 64 && tokens.len() % 2 == 1
+        && tokens.iter().enumerate().all(|(i, t)| if i % 2 == 0 { id(t) } else { matches!(*t, "AND" | "OR" | "WITH") })
 }
 
 fn resolve_class(target: Option<&str>, class_str: Option<&str>) -> Result<ExecutionClass, String> {
@@ -210,6 +232,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         packaged.manifest["output_caps"]["diffusion_deadline_ms"] = serde_json::json!(ms);
     }
 
+    if let Some(spdx) = &args.license_spdx {
+        if !valid_spdx(spdx) {
+            return Err(format!("--license-spdx {spdx:?} is not an SPDX expression").into());
+        }
+        packaged.manifest["license_policy"]["spdx_id"] = serde_json::json!(spdx);
+    }
+    packaged.manifest["license_policy"]["allow_p2p_seeding"] = serde_json::json!(args.allow_p2p_seeding);
+
     std::fs::create_dir_all(&args.out_dir)?;
 
     let model_id = packaged.manifest["model_id"].as_str().unwrap_or("model");
@@ -255,4 +285,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("Model packaging complete. Ready for admission by UID 702 (enclave-swarm-syncd).");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_spdx;
+
+    #[test]
+    fn spdx_expressions_only() {
+        for ok in ["MIT", "Apache-2.0", "Apache-2.0 AND MIT", "(MIT OR Apache-2.0)", "GPL-2.0-or-later WITH Classpath-exception-2.0"] {
+            assert!(valid_spdx(ok), "{ok}");
+        }
+        for bad in ["", "MIT; rm", "see LICENSE file", "MIT\n", &"A".repeat(65)] {
+            assert!(!valid_spdx(bad), "{bad}");
+        }
+    }
 }

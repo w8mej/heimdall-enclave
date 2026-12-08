@@ -5,7 +5,13 @@
   "description": "FS-704 \u00a73.2 opaque SSA capability handle label. Fan-in above 64 entity keys MUST fail closed (E2BIG) rather than truncate (F-022).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["v", "handle", "label", "entity_keys", "origin"],
+  "required": [
+    "v",
+    "handle",
+    "label",
+    "entity_keys",
+    "origin"
+  ],
   "properties": {
     "v": {
       "const": 1
@@ -17,13 +23,26 @@
     "label": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["c", "t"],
+      "required": [
+        "c",
+        "t"
+      ],
       "properties": {
         "c": {
-          "enum": ["C1", "C2", "C3", "C4"]
+          "enum": [
+            "C1",
+            "C2",
+            "C3",
+            "C4"
+          ]
         },
         "t": {
-          "enum": ["T0", "T1", "T2", "T3"]
+          "enum": [
+            "T0",
+            "T1",
+            "T2",
+            "T3"
+          ]
         }
       }
     },
@@ -37,27 +56,35 @@
       }
     },
     "qif_pool": {
-      "enum": ["entity_key", "global_unstructured_c3_c4_24h_pool"]
+      "enum": [
+        "entity_key",
+        "global_unstructured_c3_c4_24h_pool"
+      ]
     },
     "slot_kind": {
-      "enum": ["AST_STRUCTURAL", "BOUND_LITERAL"],
+      "enum": [
+        "AST_STRUCTURAL",
+        "BOUND_LITERAL"
+      ],
       "default": "AST_STRUCTURAL"
     },
     "origin": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind"],
+      "required": [
+        "kind"
+      ],
       "properties": {
         "kind": {
           "enum": [
             "user_directive",
             "user_attachment",
-            "depot_tool_output",
+            "mcp_tool_output",
             "signed_policy",
             "enclave_verified"
           ]
         },
-        "depot_tools_list_blake3": {
+        "mcp_tools_list_blake3": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
@@ -106,7 +133,11 @@
       "pattern": "^[0-9a-f]{64}$"
     },
     "vault_tier": {
-      "enum": ["none", "A3", "A4"],
+      "enum": [
+        "none",
+        "A3",
+        "A4"
+      ],
       "description": "Which HPKE tier seals the underlying surrogate (ADR-009)"
     }
   },
@@ -117,7 +148,7 @@
           "origin": {
             "properties": {
               "kind": {
-                "const": "depot_tool_output"
+                "const": "mcp_tool_output"
               }
             }
           }
@@ -165,7 +196,10 @@
           "label": {
             "properties": {
               "c": {
-                "enum": ["C3", "C4"]
+                "enum": [
+                  "C3",
+                  "C4"
+                ]
               }
             }
           }
@@ -190,12 +224,17 @@
             }
           }
         },
-        "required": ["vault_tier"]
+        "required": [
+          "vault_tier"
+        ]
       },
       "then": {
         "properties": {
           "vault_tier": {
-            "enum": ["A4", "none"]
+            "enum": [
+              "A4",
+              "none"
+            ]
           }
         }
       }

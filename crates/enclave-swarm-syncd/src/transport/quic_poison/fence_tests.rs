@@ -164,7 +164,7 @@ fn open_child(){
     let lock=std::fs::read(f.leaf(".qlock1")).unwrap();
     assert_eq!(reg.len(), 256);
     assert_eq!(lock.len(), 128);
-    assert_eq!(&reg[..8], b"depotQREG1");
+    assert_eq!(&reg[..8], b"MCPQREG1");
     assert_eq!(&reg[8..12], &1u32.to_be_bytes());
     assert_eq!(&reg[12..16], &2u32.to_be_bytes());
     assert_eq!(&reg[224..], blake3::hash(&reg[..224]).as_bytes());
@@ -174,7 +174,7 @@ fn open_child(){
     let directory=std::fs::metadata(&f.path).unwrap();let lock_metadata=std::fs::metadata(f.leaf(".qlock1")).unwrap();
     assert_eq!(u64::from_be_bytes(reg[112..120].try_into().unwrap()),directory.dev());assert_eq!(u64::from_be_bytes(reg[120..128].try_into().unwrap()),directory.ino());
     assert_eq!(u64::from_be_bytes(reg[128..136].try_into().unwrap()),lock_metadata.dev());assert_eq!(u64::from_be_bytes(reg[136..144].try_into().unwrap()),lock_metadata.ino());
-    assert_eq!(&lock[..8],b"depotQLOK1");assert_eq!(&lock[8..12],&1u32.to_be_bytes());assert_eq!(&lock[16..48],&f.peer);assert_eq!(&lock[48..80],f.signer.verifying_key().as_bytes());assert_eq!(&lock[80..112],&reg[80..112]);
+    assert_eq!(&lock[..8],b"MCPQLOK1");assert_eq!(&lock[8..12],&1u32.to_be_bytes());assert_eq!(&lock[16..48],&f.peer);assert_eq!(&lock[48..80],f.signer.verifying_key().as_bytes());assert_eq!(&lock[80..112],&reg[80..112]);
     assert!(reg[176..224].iter().all(|b|*b==0));
     assert!(lock[12..16].iter().chain(lock[112..].iter()).all(|b|*b==0));
     let before=ready_image(&f);

@@ -221,7 +221,7 @@ fn permit_all_bytes() -> Vec<u8> {
 
 fn forbid_select_bytes() -> Vec<u8> {
     let p = format!(
-        "{BASELINE_POLICIES}\n@id(\"strict-deny\")\nforbid (principal, action, resource == depot::Tool::\"depot://postgres/select_bounded\");\n"
+        "{BASELINE_POLICIES}\n@id(\"strict-deny\")\nforbid (principal, action, resource == depot::Tool::\"mcp://postgres/select_bounded\");\n"
     );
     CedarBundle::new(DEFAULT_SCHEMA, p).to_json_bytes().unwrap()
 }
@@ -253,7 +253,7 @@ fn mint_turn_token(s: &IfcService, holder: &SigningKey) -> Biscuit {
                 attachments: vec![],
                 // DEFECT-F-67: the root token names the tools the turn may use.
                 tools: vec![enclave_agent_runtime::turn::ToolSignature {
-                    name: "depot://postgres/select_bounded".into(),
+                    name: "mcp://postgres/select_bounded".into(),
                     description: "select_bounded".into(),
                     params: vec![],
                 }],
@@ -436,7 +436,7 @@ fn token_bundle_hash_mismatch_and_grace_window() {
     let heap = enclave_agent_runtime::heap::CapabilityHeap::new(epoch.clone());
 
     let tool_res = enclave_agent_runtime::cedar_engine::ToolResource {
-        name: "depot://postgres/select_bounded".into(),
+        name: "mcp://postgres/select_bounded".into(),
         action_class: ActionClass::A1,
         sink_clearance: Conf::C3,
         namespace: "dev-billing".into(),

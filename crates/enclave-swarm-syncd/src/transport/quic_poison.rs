@@ -391,7 +391,7 @@ impl PoisonState {
     }
     fn registration(&self, state:u32, nonce:[u8;32], lock:Option<&File>, header:Option<&[u8;128]>)->EnclaveResult<[u8;REG_SIZE]> {
         let mut reg=[0;REG_SIZE];
-        reg[..8].copy_from_slice(b"depotQREG1");
+        reg[..8].copy_from_slice(b"MCPQREG1");
         reg[8..12].copy_from_slice(&1u32.to_be_bytes());
         reg[12..16].copy_from_slice(&state.to_be_bytes());
         reg[16..48].copy_from_slice(&self.peer);
@@ -411,7 +411,7 @@ impl PoisonState {
     }
     fn lock_header(&self, nonce:[u8;32])->[u8;LOCK_SIZE] {
         let mut h=[0;LOCK_SIZE];
-        h[..8].copy_from_slice(b"depotQLOK1");
+        h[..8].copy_from_slice(b"MCPQLOK1");
         h[8..12].copy_from_slice(&1u32.to_be_bytes());
         h[16..48].copy_from_slice(&self.peer);
         h[48..80].copy_from_slice(&self.pin.detector);

@@ -9,7 +9,6 @@ Cases target where LLaDA's Llama-3-style split differs from Qwen2's:
 contractions, digit runs, newline runs, whitespace runs, NFC composition,
 CJK, emoji and punctuation runs.
 """
-
 import hashlib
 import json
 import sys
@@ -25,20 +24,14 @@ CASES = [
     "tabs\tand   spaces     end   ",
     "Café vs Café: éé",
     "漢字とかな混じり文",
-    "emoji \U0001f600\U0001f680 and flags \U0001f1fa\U0001f1f8",
-    '{"priority":"urgent"}',
+    "emoji \U0001F600\U0001F680 and flags \U0001F1FA\U0001F1F8",
+    "{\"priority\":\"urgent\"}",
     "!!!??? ... --- *** ((()))",
     "   leading spaces",
     "<|startoftext|>a<|endoftext|>",
 ]
-SPECIALS = [
-    "<|startoftext|>",
-    "<|endoftext|>",
-    "<|mdm_mask|>",
-    "<|eot_id|>",
-    "<|start_header_id|>",
-    "<|end_header_id|>",
-]
+SPECIALS = ["<|startoftext|>", "<|endoftext|>", "<|mdm_mask|>", "<|eot_id|>",
+            "<|start_header_id|>", "<|end_header_id|>"]
 
 
 def main() -> None:
@@ -48,27 +41,14 @@ def main() -> None:
     cases = []
     for text in CASES:
         ids = tok.encode(text, add_special_tokens=False).ids
-        cases.append(
-            {
-                "text": text,
-                "ids": ids,
-                "decoded": tok.decode(ids, skip_special_tokens=False),
-            }
-        )
-    specials = {
-        name: tok.token_to_id(name)
-        for name in SPECIALS
-        if tok.token_to_id(name) is not None
-    }
+        cases.append({"text": text, "ids": ids,
+                      "decoded": tok.decode(ids, skip_special_tokens=False)})
+    specials = {name: tok.token_to_id(name) for name in SPECIALS if tok.token_to_id(name) is not None}
     with open(path, "rb") as stream:
         digest = hashlib.sha256(stream.read()).hexdigest()
-    golden = {
-        "reference": f"tokenizers {getattr(tokenizers, '__version__', 'unknown')}",
-        "tokenizer_sha256": digest,
-        "vocab": tok.get_vocab_size(with_added_tokens=True),
-        "cases": cases,
-        "special_tokens": specials,
-    }
+    golden = {"reference": f"tokenizers {getattr(tokenizers, '__version__', 'unknown')}", "tokenizer_sha256": digest,
+              "vocab": tok.get_vocab_size(with_added_tokens=True), "cases": cases,
+              "special_tokens": specials}
     with open(out, "w", encoding="utf-8") as stream:
         json.dump(golden, stream, ensure_ascii=False, indent=1)
         stream.write("\n")

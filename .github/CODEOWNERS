@@ -25,7 +25,7 @@
 /crates/enclave-swarm-syncd/         @OWNER_ORG/crypto-reviewers @OWNER_ORG/systems-sre
 
 # Supervisor, macOS Launchd Services & Seatbelt Sandboxing
-/crates/depot-enclave/                 @OWNER_ORG/macos-platform @OWNER_ORG/security-architects
+/crates/mcp-enclave/                 @OWNER_ORG/macos-platform @OWNER_ORG/security-architects
 /launchd/                            @OWNER_ORG/macos-platform @OWNER_ORG/security-architects
 
 # Security Schemas, Network Gateway & Identity Attestation

@@ -7,13 +7,13 @@ Native checks on the proving host are not independently verified compliance.
 Neither this proof nor the presence of unused auxiliary AIRs establishes an
 anonymous enrolled host, a real journal, absence of PII or a hardware assertion.
 
-| Auxiliary AIR | Actual constraints                                    | Missing relation                                                                |
-|---------------|-------------------------------------------------------|---------------------------------------------------------------------------------|
-| Poseidon2Air  | Boolean activity, squared/quad auxiliaries, row links | Full permutation, absorption, round constants and linear layers                 |
-| MerkleAir     | Boolean activity/direction, row links                 | Parent hash and authenticated root                                              |
-| SigAir        | Boolean activity; tautological key expression         | Message/tag/key registration and signature or MAC verification                  |
-| ImtAir        | Boolean activity, 16-bit field differences            | Authenticated leaves, pointers, roots and updates                               |
-| LassoDfaAir   | Boolean flags, zero reject flag, limited links        | Byte classifiers, transition table, reject-state relation and stream continuity |
+| Auxiliary AIR | Actual constraints | Missing relation |
+|---|---|---|
+| Poseidon2Air | Boolean activity, squared/quad auxiliaries, row links | Full permutation, absorption, round constants and linear layers |
+| MerkleAir | Boolean activity/direction, row links | Parent hash and authenticated root |
+| SigAir | Boolean activity; tautological key expression | Message/tag/key registration and signature or MAC verification |
+| ImtAir | Boolean activity, 16-bit field differences | Authenticated leaves, pointers, roots and updates |
+| LassoDfaAir | Boolean flags, zero reject flag, limited links | Byte classifiers, transition table, reject-state relation and stream continuity |
 
 These skeletons are retained for development and are **not part of any epoch
 proof**. No cryptographic result follows from their current constraints.

@@ -20,7 +20,7 @@ def pkt_valid_envoy : Packet :=
 def pkt_wifi_leak : Packet :=
   { iface := "en0", proto := Protocol.TCP, src_group := 8701, dst_port := 8443 }
 
-def pkt_unauthorized_raw_depot : Packet :=
+def pkt_unauthorized_raw_mcp : Packet :=
   { iface := "lo0", proto := Protocol.TCP, src_group := 8701, dst_port := 8080 }
 
 def pkt_dns_tunnel : Packet :=
@@ -32,7 +32,7 @@ theorem test_pf_envoy_allowed : evalPacketFilter pkt_valid_envoy = Verdict.Pass 
 theorem test_pf_wifi_blocked : evalPacketFilter pkt_wifi_leak = Verdict.Drop := by
   rfl
 
-theorem test_pf_raw_depot_blocked : evalPacketFilter pkt_unauthorized_raw_depot = Verdict.Drop := by
+theorem test_pf_raw_mcp_blocked : evalPacketFilter pkt_unauthorized_raw_mcp = Verdict.Drop := by
   rfl
 
 theorem test_pf_dns_blocked : evalPacketFilter pkt_dns_tunnel = Verdict.Drop := by

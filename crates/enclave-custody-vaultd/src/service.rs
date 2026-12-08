@@ -760,12 +760,25 @@ impl VaultHardware {
         Ok(revision)
     }
     fn revalidate_asset_metadata(&mut self,before:Option<crate::metadata_source::MetadataRevision>,profile:Profile,credential:&EnrolledCredential,now:i64)->EnclaveResult<()> {
-        if before!=self.asset_metadata(profile,credential,now)? {fail!(ESTALE,"CUSTODY_METADATA_CHANGED");}Ok(())
+        let after=self.asset_metadata(profile,credential,now)?;
+        if before!=after {fail!(ESTALE,"CUSTODY_METADATA_CHANGED","{}",crate::metadata_source::MetadataRevision::describe_change("asset",&before,&after));}Ok(())
+    }
+    /// Whether `action` at `profile` depends on authenticated custody
+    /// metadata at all (the same rule `fetch_metadata` applies).
+    fn metadata_applies(&self, profile: Profile, action: ActionClass) -> bool {
+        !self.simulated && profile != Profile::L1 && action >= ActionClass::A3
     }
     fn revalidate_metadata(&mut self, before: Option<crate::metadata_source::MetadataRevision>,
         profile: Profile, action: ActionClass, now: i64) -> EnclaveResult<()> {
         let after = self.refresh_metadata(profile, action, now)?;
-        if before != after { fail!(ESTALE, "CUSTODY_METADATA_CHANGED"); }
+        // An action with no metadata dependency (A2) refreshes to none; the
+        // source's revision is then whatever an earlier A3/A4 left, so
+        // comparing them refused every A2 lease taken after an A3 operation
+        // (B6, P2 2026-11-22). The asset guard and L3 checks above still ran.
+        if !self.metadata_applies(profile, action) { return Ok(()); }
+        if before != after {
+            fail!(ESTALE, "CUSTODY_METADATA_CHANGED", "{}", crate::metadata_source::MetadataRevision::describe_change(&format!("revalidate:{action:?}"), &before, &after));
+        }
         Ok(())
     }
 
@@ -927,13 +940,16 @@ enum NamespaceCustodyOperation {
     RotateFrom { new_wrapping_epoch: u64 },
     RotateTo { previous_envelope_blake3: String },
     MigratePrimary { canonical_envelope_blake3: Vec<String> },
+    /// L2 model read through the Secure Enclave-only access envelope under an
+    /// A2 Touch ID lease (FS-703 §3.5 Option C). Never touches the YubiKey.
+    Access,
 }
 impl NamespaceCustodyOperation {
     fn action(&self) -> ActionClass {
-        match self { Self::Unwrap => ActionClass::A3, _ => ActionClass::A4 }
+        match self { Self::Access => ActionClass::A2, Self::Unwrap => ActionClass::A3, _ => ActionClass::A4 }
     }
     fn verb(&self) -> &'static str {
-        match self { Self::Unwrap => "Unwrap", Self::Provision { .. } => "Provision", Self::Import => "Import", Self::RotateFrom { .. } | Self::RotateTo { .. } => "Rewrap", Self::MigratePrimary { .. } => "Migrate" }
+        match self { Self::Access => "Access", Self::Unwrap => "Unwrap", Self::Provision { .. } => "Provision", Self::Import => "Import", Self::RotateFrom { .. } | Self::RotateTo { .. } => "Rewrap", Self::MigratePrimary { .. } => "Migrate" }
     }
 }
 
@@ -948,7 +964,7 @@ fn namespace_intent(wrapped: &enclave_crypto::namespace::WrappedNamespaceKey,
     }))?;
     let draft = enclave_core::intent_draft::IntentDraftV1 {
         action_class: operation.action(), profile, data_class: enclave_core::label::Conf::C4,
-        tool_name: format!("depot://custody/namespace-{}", operation.verb().to_ascii_lowercase()),
+        tool_name: format!("mcp://custody/namespace-{}", operation.verb().to_ascii_lowercase()),
         target_namespace: wrapped.namespace.clone(), canonical_verb: operation.verb().into(),
         row_count_bound: match operation {NamespaceCustodyOperation::MigratePrimary {canonical_envelope_blake3}=>canonical_envelope_blake3.len() as u64,_=>1},
         arguments_jcs_sha256: hex::encode(sha2::Sha256::digest(&canonical)),
@@ -1066,7 +1082,9 @@ impl Ceremony {
                 let mds = source.fetch(intent.profile, now)?;
                 let credential = credential.as_ref().ok_or_else(|| err!(EACCES, "YUBIKEY_NOT_ENROLLED"))?;
                 mds.check(&credential.aaguid, credential.firmware_version, credential.key.alg(), intent.profile, intent.action_class, now)?;
-                if source.revision() != revision { fail!(ESTALE, "CUSTODY_METADATA_CHANGED"); }
+                if source.revision() != revision {
+                    fail!(ESTALE, "CUSTODY_METADATA_CHANGED", "{}", crate::metadata_source::MetadataRevision::describe_change("ceremony-checkpoint", &revision, &source.revision()));
+                }
                 metadata_deadline=[metadata_deadline,source.deadline_ns()].into_iter().flatten().min();
             }
             Ok(())
@@ -1306,11 +1324,20 @@ impl<'a> PreparedLocalWitness<'a> {
 
 /// The service.
 pub struct VaultService {
+    /// L2 namespace-key release mode from the signed host config, refreshed
+    /// on every request (FS-703 §3.5 Option C).
+    namespace_access:Mutex<enclave_core::host_config::NamespaceAccess>,
     membership_authority:Option<MembershipAuthorityOwner>,
     replacement_preparing:Mutex<asset_workflow::ReplacementPreparingRuntime>,
     cas_key_release:std::sync::Arc<Mutex<()>>,
     cas_key_generation:std::sync::Arc<std::sync::atomic::AtomicU64>,
     cas_enrolled_generation:std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// The generation a fresh A2 ceremony may re-enroll: set only when every
+    /// revocation since the last enrollment was a sleep or screen-lock wipe.
+    cas_a2_recoverable_generation:std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// A YubiKey removal revoked the CAS leases since the last A3+
+    /// enrollment; A2 refusals then name the removed key.
+    cas_revoked_by_key_removal:std::sync::Arc<std::sync::atomic::AtomicBool>,
     cas_keys_enabled:std::sync::Arc<std::sync::atomic::AtomicBool>,
     ceremony_cancelled:std::sync::atomic::AtomicBool,
     selected_owner_failure:Arc<std::sync::OnceLock<SelectedOwnerFailure>>,
@@ -1543,8 +1570,11 @@ impl VaultService {
             membership_authority,
             replacement_preparing:Mutex::new(Default::default()),
             cas_key_release:std::sync::Arc::new(Mutex::new(())),
+            namespace_access:Mutex::new(Default::default()),
             cas_key_generation:std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             cas_enrolled_generation:std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            cas_a2_recoverable_generation:std::sync::Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX)),
+            cas_revoked_by_key_removal:std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             cas_keys_enabled:std::sync::Arc::new(std::sync::atomic::AtomicBool::new(!membership_sterile&&!travel_mode&&membership_setup.is_none()&&(cfg.profile != Profile::L3 || hw.simulated))),
             ceremony_cancelled: std::sync::atomic::AtomicBool::new(false),
             selected_owner_failure: Arc::new(std::sync::OnceLock::new()),
@@ -1820,18 +1850,19 @@ impl VaultService {
             VaultRequest::ActivateTravelRecovery {token}=>self.activate_travel_recovery(peer,&token,request_start),
             VaultRequest::WrapCasKey {namespace,epoch,wrapping_epoch,key} => {
                 let request_start=SystemClock::default().now_ns();
-                if peer.uid!=0 && !(self.lock_state()?.simulated && peer.uid==enclave_core::ipc::geteuid()) {fail!(EACCES,"CAS_KEY_PROVISION_PEER");}
+                self.cas_operator(peer)?;
                 let key=zeroize::Zeroizing::new(<[u8;32]>::try_from(key.0.as_slice()).map_err(|_|err!(EINVAL,"NAMESPACE_KEY_LENGTH"))?);
                 let shape=enclave_crypto::namespace::WrappedNamespaceKey {namespace,epoch,wrapping_epoch,envelope_hex:"00".repeat(72)};
                 let (kek,lease,_)=self.cas_key_custody_for_started(peer,&shape,NamespaceCustodyOperation::Provision { key_blake3: blake3::hash(key.as_slice()).to_hex().to_string() },request_start)?;
                 let wrapped=enclave_crypto::namespace::wrap(&shape.namespace,shape.epoch,shape.wrapping_epoch,&key,&kek)?;
                 self.register_cas_key(peer,&[&lease],wrapped.clone(),false,None,&kek)?;
+                self.register_access_envelope(&wrapped,&key)?;
                 Ok(VaultResponse::WrappedCasKey(wrapped))
             }
             VaultRequest::ImportCasKey{wrapped}=>{
                 let request_start=SystemClock::default().now_ns();
-                self.cas_operator(peer)?;let (kek,lease,_)=self.cas_key_custody_for_started(peer,&wrapped,NamespaceCustodyOperation::Import,request_start)?;let _verified=enclave_crypto::namespace::unwrap(&wrapped,&kek)?;self.check_cas_lease(peer,&lease)?;
-                self.register_cas_key(peer,&[&lease],wrapped.clone(),false,None,&kek)?;Ok(VaultResponse::WrappedCasKey(wrapped))
+                self.cas_operator(peer)?;let (kek,lease,_)=self.cas_key_custody_for_started(peer,&wrapped,NamespaceCustodyOperation::Import,request_start)?;let verified=enclave_crypto::namespace::unwrap(&wrapped,&kek)?;self.check_cas_lease(peer,&lease)?;
+                self.register_cas_key(peer,&[&lease],wrapped.clone(),false,None,&kek)?;self.register_access_envelope(&wrapped,verified.expose())?;Ok(VaultResponse::WrappedCasKey(wrapped))
             }
             VaultRequest::RotateCasKey{wrapped,new_wrapping_epoch}=>{
                 let request_start=SystemClock::default().now_ns();
@@ -1840,7 +1871,7 @@ impl VaultService {
                 let (old,lease,_)=self.cas_key_custody_for_started(peer,&wrapped,NamespaceCustodyOperation::RotateFrom { new_wrapping_epoch },request_start)?;let key=enclave_crypto::namespace::unwrap(&wrapped,&old)?;
                 let mut shape=wrapped.clone();shape.wrapping_epoch=new_wrapping_epoch;let (new,new_lease,_)=self.cas_key_custody_for_started(peer,&shape,NamespaceCustodyOperation::RotateTo { previous_envelope_blake3: Self::envelope_digest(&wrapped)? },request_start)?;self.check_cas_lease(peer,&lease)?;
                 let rotated=enclave_crypto::namespace::wrap(&wrapped.namespace,wrapped.epoch,new_wrapping_epoch,key.expose(),&new)?;
-                self.register_cas_key(peer,&[&lease,&new_lease],rotated.clone(),true,Some(&wrapped),&new)?;Ok(VaultResponse::WrappedCasKey(rotated))
+                self.register_cas_key(peer,&[&lease,&new_lease],rotated.clone(),true,Some(&wrapped),&new)?;self.register_access_envelope(&rotated,key.expose())?;Ok(VaultResponse::WrappedCasKey(rotated))
             }
             VaultRequest::MigrateNamespaceBackup {namespace}=>self.migrate_namespace_backup(peer,&namespace),
             VaultRequest::AdvanceCasWrappingFloor{namespace,minimum_wrapping_epoch}=>{
@@ -1853,8 +1884,9 @@ impl VaultService {
                 // A daemon UID or root operator is not enterprise membership.
                 {let state=self.lock_state()?;if !state.simulated || state.enterprise_authority.is_some(){fail!(EACCES,"ENTERPRISE_PROOF_REQUIRED");}}
                 self.lock_state()?.cas_keyring.verify(&wrapped)?;
-                let (kek,lease,_)=self.cas_key_custody_for_started(peer,&wrapped,NamespaceCustodyOperation::Unwrap,request_start)?;
-                let key=enclave_crypto::namespace::unwrap(&wrapped,&kek)?;
+                let (operation,access)=self.namespace_read_path(&wrapped)?;
+                let (kek,lease,_)=self.cas_key_custody_for_started(peer,&wrapped,operation,request_start)?;
+                let key=enclave_crypto::namespace::unwrap(access.as_ref().unwrap_or(&wrapped),&kek)?;
                 let state=self.lock_state()?;state.cas_keyring.verify(&wrapped)?;self.check_cas_lease_locked(&state,peer,&lease)?;
                 Ok(VaultResponse::CasKey {key:enclave_crypto::namespace::SecretMaterial(key.expose().to_vec()),lease})
             }
@@ -1910,7 +1942,7 @@ impl VaultService {
             }
             VaultRequest::Tamper(ev) => {
                 if peer.uid!=0 && peer.uid!=enclave_core::ipc::geteuid() {fail!(EPERM,"WIPE_PEER_REJECTED");}
-                let fence = self.revoke_cas_keys();
+                let fence = self.revoke_cas_keys_for_tamper(ev);
                 let cleanup = self.cleanup_tamper_after_fence(peer, ev);
                 fence?; cleanup
             }
@@ -1923,7 +1955,15 @@ impl VaultService {
         result
     }
 
-    fn cas_operator(&self,peer:&PeerCredentials)->EnclaveResult<()> {let st=self.lock_state()?;if peer.uid!=0&&!(st.simulated&&peer.uid==enclave_core::ipc::geteuid()){fail!(EACCES,"CAS_KEY_PROVISION_PEER");}Ok(())}
+    fn cas_operator(&self,peer:&PeerCredentials)->EnclaveResult<()> {let st=self.lock_state()?;if peer.uid!=0&&!Self::same_uid_operator(&st,peer){fail!(EACCES,"CAS_KEY_PROVISION_PEER");}Ok(())}
+    /// The namespace-key operator is root, except in simulation and in the
+    /// development fleet's same-UID mode, where custody and the operator share
+    /// one UID. A deployment target refuses `--dev-same-uid` at startup, so
+    /// installed custody never takes this branch; every operation still needs
+    /// its own ceremony (A4 for provisioning).
+    fn same_uid_operator(st:&State,peer:&PeerCredentials)->bool {
+        (st.simulated||st.dev_same_uid)&&peer.uid==enclave_core::ipc::geteuid()
+    }
     /// Configure an independently pinned authority before serving requests.
     /// This does not enroll a principal or create an issuer.
     pub fn set_enterprise_authority(&self,authority:std::sync::Arc<enclave_core::enterprise_authority::EnterpriseAuthority>)->EnclaveResult<()> {
@@ -1935,6 +1975,38 @@ impl VaultService {
     pub fn namespace_release_serial(&self)->std::sync::Arc<Mutex<()>> {self.cas_key_release.clone()}
     fn revoke_cas_keys(&self)->EnclaveResult<()> {
         self.revoke_cas_keys_with_generation().map(|_|())
+    }
+    /// Revoke for a tamper event. A sleep or screen-lock wipe that directly
+    /// follows an enrolled (or still A2-recoverable) generation leaves the new
+    /// generation recoverable by a fresh A2 Touch ID read (owner decision
+    /// 2026-12-01; FEATURE_HARDWARE_CUSTODY_PROFILES "0 YubiKeys" model
+    /// access). Any other revocation in between breaks the chain, so a key
+    /// removal, revocation or expired membership still needs A3 or above.
+    fn revoke_cas_keys_for_tamper(&self,ev:TamperEvent)->EnclaveResult<()> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let generation=self.revoke_cas_keys_with_generation()?;
+        let recoverable=matches!(ev,TamperEvent::LidSleep|TamperEvent::ScreenLock);
+        let previous=generation.checked_sub(1);
+        let chained=previous.is_some_and(|p|self.cas_enrolled_generation.load(SeqCst)==p||self.cas_a2_recoverable_generation.load(SeqCst)==p);
+        self.cas_a2_recoverable_generation.store(if recoverable&&chained {generation} else {u64::MAX},SeqCst);
+        if matches!(ev,TamperEvent::UsbYank{..}) {self.cas_revoked_by_key_removal.store(true,SeqCst);}
+        Ok(())
+    }
+    /// The refusal for an A2 read while the leases are revoked: a removed
+    /// YubiKey is named, since recovery needs the key and an A3 ceremony.
+    pub(super) fn cas_lease_revoked_refusal(&self)->enclave_core::error::EnclaveError {
+        if self.cas_revoked_by_key_removal.load(std::sync::atomic::Ordering::SeqCst) {
+            err!(EACCES,"CAS_KEY_LEASE_REVOKED_KEY_REMOVED","plug in the enrolled YubiKey; an A3 ceremony re-enables model leases")
+        } else {
+            err!(EACCES,"CAS_KEY_LEASE_REVOKED")
+        }
+    }
+    /// A fresh A2 ceremony may restore leases for the current generation.
+    fn cas_a2_recovery_pending(&self)->bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        let generation=self.cas_key_generation.load(SeqCst);
+        self.require_selected_owner().is_ok()&&generation!=u64::MAX
+            &&self.cas_a2_recoverable_generation.load(SeqCst)==generation
     }
     fn cleanup_tamper_after_fence(&self,peer:&PeerCredentials,ev:TamperEvent)->EnclaveResult<VaultResponse> {
         // No release serial is retained while closing display control, trying
@@ -1952,7 +2024,7 @@ impl VaultService {
         let _release=self.cas_key_release.lock().map_err(|_|err!(EIO,"CAS_RELEASE_LOCK"))?;
         self.ceremony_cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
         self.cas_keys_enabled.store(false,std::sync::atomic::Ordering::SeqCst);
-        let previous=self.cas_key_generation.try_update(std::sync::atomic::Ordering::SeqCst,std::sync::atomic::Ordering::SeqCst,|value|value.checked_add(1)).map_err(|_|err!(EIO,"CAS_KEY_GENERATION"))?;
+        let previous=self.cas_key_generation.fetch_update(std::sync::atomic::Ordering::SeqCst,std::sync::atomic::Ordering::SeqCst,|value|value.checked_add(1)).map_err(|_|err!(EIO,"CAS_KEY_GENERATION"))?;
         previous.checked_add(1).ok_or_else(||err!(EIO,"CAS_KEY_GENERATION"))
     }
     fn check_lifecycle_generation(&self, captured: u64) -> EnclaveResult<()> {
@@ -2006,6 +2078,11 @@ impl VaultService {
         }
         self.require_selected_owner()?;
         if profile >= Profile::L2 && action >= ActionClass::A3 {
+            self.cas_enrolled_generation.store(captured, std::sync::atomic::Ordering::SeqCst);
+            self.cas_revoked_by_key_removal.store(false, std::sync::atomic::Ordering::SeqCst);
+        } else if profile >= Profile::L2 && action == ActionClass::A2
+            && self.cas_a2_recoverable_generation.load(std::sync::atomic::Ordering::SeqCst) == captured {
+            // Recover a sleep/lock-only revocation (see revoke_cas_keys_for_tamper).
             self.cas_enrolled_generation.store(captured, std::sync::atomic::Ordering::SeqCst);
         }
         self.cas_keys_enabled.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -2119,8 +2196,9 @@ impl VaultService {
         let membership=authority.authorize(&enclave_core::enterprise_authority::key32(&proof.holder_public_key)?,&wrapped.namespace,now)?;
         if membership.principal!=proof.principal {fail!(EACCES,"ENTERPRISE_PRINCIPAL_MISMATCH");}
         self.lock_sensitive_state()?.cas_keyring.verify(wrapped)?;
-        let (kek,mut lease,deadline_ns)=self.cas_key_custody_for_started(peer,wrapped,NamespaceCustodyOperation::Unwrap,request_start)?;
-        let key=enclave_crypto::namespace::unwrap(wrapped,&kek)?;
+        let (operation,access)=self.namespace_read_path(wrapped)?;
+        let (kek,mut lease,deadline_ns)=self.cas_key_custody_for_started(peer,wrapped,operation,request_start)?;
+        let key=enclave_crypto::namespace::unwrap(access.as_ref().unwrap_or(wrapped),&kek)?;
         let current_time={self.lock_sensitive_state()?.clock.now_unix()};authority.revalidate(&membership,current_time)?;
         lease.expires_unix=lease.expires_unix.min(membership.policy_expires_unix);
         lease.enterprise=Some(membership.clone());
@@ -2170,11 +2248,12 @@ impl VaultService {
     }
     fn namespace_peer(st:&State,peer:&PeerCredentials)->EnclaveResult<()> {
         st.require_no_travel()?;
-        if peer.uid!=DaemonId::SwarmSync.uid() && peer.uid!=0 && !(st.simulated && peer.uid==enclave_core::ipc::geteuid()) {fail!(EACCES,"CAS_KEY_PEER_REJECTED");}
+        if peer.uid!=DaemonId::SwarmSync.uid() && peer.uid!=0 && !Self::same_uid_operator(st,peer) {fail!(EACCES,"CAS_KEY_PEER_REJECTED");}
         if st.profile==Profile::L1 || !st.vault.is_enrolled() {fail!(EACCES,"CAS_KEY_CUSTODY_UNAVAILABLE");}Ok(())
     }
     fn check_cas_lease(&self,peer:&PeerCredentials,lease:&enclave_crypto::namespace::CasKeyLease)->EnclaveResult<()> {
-        if !self.cas_keys_authorized() || lease.generation!=self.cas_key_generation.load(std::sync::atomic::Ordering::SeqCst) {fail!(EACCES,"CAS_KEY_LEASE_REVOKED");}
+        if !self.cas_keys_authorized() {return Err(self.cas_lease_revoked_refusal());}
+        if lease.generation!=self.cas_key_generation.load(std::sync::atomic::Ordering::SeqCst) {fail!(EACCES,"CAS_KEY_LEASE_REVOKED");}
         if let Some(membership)=&lease.enterprise {
             let (authority,now)={let state=self.lock_sensitive_state()?;(state.enterprise_authority.clone().ok_or_else(||err!(EACCES,"ENTERPRISE_AUTHORITY_REQUIRED"))?,state.clock.now_unix())};
             authority.revalidate(membership,now)?;
@@ -2199,6 +2278,57 @@ impl VaultService {
             drop(state);self.revoke_cas_keys()?;return Err(result.err().unwrap_or_else(||err!(EACCES,"CAS_KEYRING_POISONED")));
         }
         result?;Ok(state)
+    }
+    /// The release path for `wrapped`: the access envelope and `Access` when
+    /// L2 reads use the A2 lease and one is registered; otherwise `Unwrap`.
+    fn namespace_read_path(&self,wrapped:&enclave_crypto::namespace::WrappedNamespaceKey)
+        ->EnclaveResult<(NamespaceCustodyOperation,Option<enclave_crypto::namespace::WrappedNamespaceKey>)> {
+        let profile=self.lock_state()?.profile;
+        if self.namespace_access_lease_s(profile)?.is_none() {return Ok((NamespaceCustodyOperation::Unwrap,None));}
+        let st=self.lock_state()?;
+        let access=st.cas_keyring.access_for(wrapped)?;
+        if access.is_some() {
+            // An A2 read follows the admin path's capsule rule (B8 owner
+            // decision, 2026-11-24): with a committed membership a key must
+            // have migrated to its backup capsule, and a Required namespace's
+            // capsule must be present and canonical. Without a membership
+            // (dev fleets, single-key hosts) reads are unchanged. The keyring
+            // is MAC-sealed, so capsule ciphertext cannot change outside
+            // custody; an admin operation that opens it still authenticates it.
+            match st.cas_keyring.capsule_access(wrapped)? {
+                crate::cas_keyring::NamespaceCapsuleAccess::Required(_)=>{}
+                crate::cas_keyring::NamespaceCapsuleAccess::LegacyDirect if st.membership_checkpoint.is_some()=>{
+                    fail!(EACCES,"NAMESPACE_BACKUP_MIGRATION_REQUIRED");
+                }
+                crate::cas_keyring::NamespaceCapsuleAccess::LegacyDirect=>{}
+            }
+        }
+        Ok((if access.is_some(){NamespaceCustodyOperation::Access}else{NamespaceCustodyOperation::Unwrap},access))
+    }
+    /// After an A4 provision/import/rotation at L2 under the A2-lease mode,
+    /// wrap the same DEK under the Secure Enclave-only access KEK and attach
+    /// it to the registered admin envelope (FS-703 §3.5 Option C).
+    fn register_access_envelope(&self,wrapped:&enclave_crypto::namespace::WrappedNamespaceKey,dek:&[u8;32])->EnclaveResult<()> {
+        let profile=self.lock_state()?.profile;
+        if self.namespace_access_lease_s(profile)?.is_none() {return Ok(());}
+        let (primary,secondary)={let c=self.lock_sensitive_ceremony()?;(c.hw.sep.ecdh_share(PrfTier::A3)?,c.hw.sep.l1_secondary_share(PrfTier::A3)?)};
+        let kek=enclave_crypto::namespace::access_kek(primary.expose(),secondary.expose(),&wrapped.namespace,wrapped.wrapping_epoch)?;
+        let access=enclave_crypto::namespace::wrap(&wrapped.namespace,wrapped.epoch,wrapped.wrapping_epoch,dek,&kek)?;
+        let mut state=self.lock_sensitive_state()?;let result=state.cas_keyring.register_access(wrapped,access);
+        drop(self.finish_cas_keyring_write(state,result)?);Ok(())
+    }
+    /// Record the signed host config's namespace-access mode (custody
+    /// handler, every request). A malformed value never reaches here.
+    pub fn set_namespace_access(&self,access:enclave_core::host_config::NamespaceAccess)->EnclaveResult<()> {
+        access.validate()?;*self.namespace_access.lock().map_err(|_|err!(EIO,"NAMESPACE_ACCESS_LOCK"))?=access;Ok(())
+    }
+    /// The A2 lease lifetime when L2 namespace reads use the access envelope.
+    fn namespace_access_lease_s(&self,profile:Profile)->EnclaveResult<Option<u32>> {
+        if profile!=Profile::L2 {return Ok(None);}
+        Ok(match *self.namespace_access.lock().map_err(|_|err!(EIO,"NAMESPACE_ACCESS_LOCK"))? {
+            enclave_core::host_config::NamespaceAccess::A2Lease{lease_ttl_s}=>Some(lease_ttl_s),
+            enclave_core::host_config::NamespaceAccess::A3PerUnwrap=>None,
+        })
     }
     fn register_cas_key(&self,peer:&PeerCredentials,leases:&[&enclave_crypto::namespace::CasKeyLease],wrapped:enclave_crypto::namespace::WrappedNamespaceKey,replace:bool,previous:Option<&enclave_crypto::namespace::WrappedNamespaceKey>,kek:&SecretKey32)->EnclaveResult<()> {
         let mut state=self.lock_sensitive_state()?;
@@ -2518,6 +2648,7 @@ impl VaultService {
             crate::biometric::BiometricOutcome::TimedOut => fail!(ETIMEDOUT, "TOUCH_ID_TIMEOUT"),
             crate::biometric::BiometricOutcome::Occluded => fail!(EPERM, "UI_OCCLUSION_ABORT"),
             crate::biometric::BiometricOutcome::ReportSuspicious => fail!(EPERM, "USER_REPORTED_SUSPICIOUS_PROMPT"),
+            crate::biometric::BiometricOutcome::ScreenLocked => fail!(EACCES, "TOUCH_ID_SCREEN_LOCKED"),
         };
         let vk = p256::ecdsa::VerifyingKey::from_sec1_bytes(&bio_pub)
             .map_err(|_| err!(EINVAL, "INVALID_BIO_PUBKEY"))?;
@@ -2610,6 +2741,7 @@ impl VaultService {
             crate::biometric::BiometricOutcome::ReportSuspicious => {
                 fail!(EPERM, "USER_REPORTED_SUSPICIOUS_PROMPT")
             }
+            crate::biometric::BiometricOutcome::ScreenLocked => fail!(EACCES, "TOUCH_ID_SCREEN_LOCKED"),
         };
         let vk = p256::ecdsa::VerifyingKey::from_sec1_bytes(&bio_pub)
             .map_err(|e| err!(EINVAL, "INVALID_BIO_PUBKEY", "SEC1 parse failed: {e}"))?;
@@ -2719,8 +2851,12 @@ impl VaultService {
         let _release=self.cas_key_release.lock().map_err(|_|err!(EIO,"CAS_RELEASE_LOCK"))?;
         if self.cas_key_generation.load(std::sync::atomic::Ordering::SeqCst)!=generation {fail!(EACCES,"CAS_ENROLLMENT_REVOKED");}
         self.require_selected_owner()?;
-        if !c.hw.simulated { enclave_core::power::require_selected_usb_instance()?; }
+        if !c.hw.simulated {
+            if let Some(dev) = c.hw.yubikey.as_mut() { dev.ensure_selected_instance()?; }
+            enclave_core::power::require_selected_usb_instance()?;
+        }
         self.cas_enrolled_generation.store(generation,std::sync::atomic::Ordering::SeqCst);
+        self.cas_revoked_by_key_removal.store(false,std::sync::atomic::Ordering::SeqCst);
         self.cas_keys_enabled.store(true,std::sync::atomic::Ordering::SeqCst);
         if self.cas_key_generation.load(std::sync::atomic::Ordering::SeqCst)!=generation {self.cas_keys_enabled.store(false,std::sync::atomic::Ordering::SeqCst);fail!(EACCES,"CAS_ENROLLMENT_REVOKED");}
         Ok(out)
@@ -2733,6 +2869,9 @@ impl VaultService {
     ) -> EnclaveResult<VaultResponse> {
         let selected_boundary=selected_owner_dependency::SelectedOwnerReply::for_request(&req);
         if !matches!(&req, VaultRequest::Status | VaultRequest::Tamper(_)) { self.require_selected_owner()?; }
+        // A wipe's acknowledgement carries no authority, so it needs neither
+        // fresh signed metadata nor UID 702 (which the same fan-out wipes).
+        let acknowledges_wipe=matches!(&req, VaultRequest::Tamper(_));
         let captured_generation = self.cas_key_generation.load(std::sync::atomic::Ordering::SeqCst);
         let pair_requirement=if matches!(&req,VaultRequest::Tokenize {..}|VaultRequest::ScrubText {..}|VaultRequest::AllocateSlot) {
             // L1/L2 and explicit software fixtures do not use the hardware pair
@@ -2997,6 +3136,7 @@ impl VaultService {
             | VaultRequest::WrapCasKey {..} | VaultRequest::ImportCasKey{..} | VaultRequest::RotateCasKey{..} | VaultRequest::AdvanceCasWrappingFloor{..} | VaultRequest::MigrateNamespaceBackup {..} | VaultRequest::UnwrapCasKey {..} | VaultRequest::NamespaceKeyChallenge{..} | VaultRequest::UnwrapCasKeyAuthorized{..} | VaultRequest::CheckCasKeyLease(_) => fail!(EINVAL, "DISPATCH"),
         };
         Self::journal(st, &epoch_id, seq, event)?;
+        if acknowledges_wipe { return Ok(resp); }
         if operation_valid_until.is_none()&&st.active_asset_guard.is_some() {let now=st.clock.now_unix();operation_valid_until=st.refresh_envelope_policy(now)?;operation_deadline=st.release_deadline(operation_deadline);}
         if lifecycle_guarded { self.attach_lifecycle_release(captured_generation, operation_deadline,st.release_valid_until(operation_valid_until),st.active_asset_guard.clone())?; }
         else if let Some(guard)=st.active_asset_guard.clone() {self.attach_asset_release(captured_generation,operation_deadline,st.release_valid_until(operation_valid_until),guard,selected_boundary)?;}
@@ -3115,6 +3255,48 @@ mod cas_namespace_tests {
         assert!(service.lock_state().unwrap().cas_key_leases.is_empty());
     }
 
+    /// P2: the real-hardware dev fleet (custody and operator share one UID)
+    /// may provision a namespace key; without `--dev-same-uid` only root may.
+    /// Passing the peer gate reaches custody's other requirements, never a key.
+    #[test]
+    fn real_hardware_namespace_operator_is_root_or_dev_same_uid() {
+        let profile=Profile::L2;
+        let own=enclave_core::ipc::geteuid();
+        if own==0 {return;}
+        let operator=PeerCredentials::local(own,own);
+        let wrap=||VaultRequest::WrapCasKey{namespace:"models".into(),epoch:1,wrapping_epoch:1,key:SecretMaterial(vec![7;32])};
+        for dev in [false,true] {
+            let service=VaultService::start(VaultConfig{profile,..VaultConfig::default()},VaultHardware::simulated(profile,enclave_crypto::time::now_unix()).unwrap()).unwrap();
+            {let mut st=service.lock_state().unwrap();st.simulated=false;st.dev_same_uid=dev;}
+            {let mut ceremony=service.lock_ceremony().unwrap();ceremony.hw.simulated=false;ceremony.hw.oidc_provider=None;}
+            let error=service.handle(&operator,wrap()).unwrap_err();
+            // Past the peer gate the next custody requirement refuses (this
+            // fixture has no envelope policy or OIDC authority).
+            assert_eq!(error.is("CAS_KEY_PROVISION_PEER"),!dev,"dev={dev}: {error}");
+            assert!(service.lock_state().unwrap().cas_key_leases.is_empty());
+        }
+    }
+
+    /// B5.3: with real hardware, an organization-root A4 refuses with
+    /// `QUORUM_POLICY_UNAVAILABLE` before Touch ID, the YubiKey or OIDC are
+    /// asked for anything (no signer collection is configured yet).
+    #[test]
+    fn b5_3_real_hardware_org_root_a4_refuses_before_any_factor() {
+        for profile in [Profile::L2,Profile::L3] {
+            let service=VaultService::start(VaultConfig{profile,..VaultConfig::default()},VaultHardware::simulated(profile,enclave_crypto::time::now_unix()).unwrap()).unwrap();
+            let mut draft=synthetic_intent_draft(profile);
+            draft.action_class=ActionClass::A4;draft.data_class=enclave_core::label::Conf::C4;
+            draft.tool_name="mcp://tuf/publish".into();draft.target_namespace="tuf".into();draft.org_root_mutation=true;
+            let intent=intent_from_draft(&draft,profile,&enclave_core::seq::new_boot_epoch_id(),1,enclave_crypto::time::now_unix()).unwrap();
+            assert!(intent.required_factors.contains(&crate::factors::Factor::KofnEd25519Quorum));
+            let mut ceremony=service.lock_ceremony().unwrap();
+            ceremony.hw.simulated=false;ceremony.hw.oidc_provider=None;
+            let before=ceremony.counters.clone();
+            assert!(ceremony.run(&intent,None,None).unwrap_err().is("QUORUM_POLICY_UNAVAILABLE"),"{profile:?}");
+            assert_eq!(before,ceremony.counters,"{profile:?}: no YubiKey assertion was spent");
+        }
+    }
+
     #[derive(Debug)]
     struct IndependentRevokeDisplay(Arc<std::sync::atomic::AtomicBool>);
     impl HumanDisplay for IndependentRevokeDisplay {
@@ -3146,6 +3328,105 @@ mod cas_namespace_tests {
             assert!(VaultService::start(VaultConfig{profile,..VaultConfig::default()},hardware).unwrap_err().is("CAS_KEYRING_STATE_REQUIRED"));
         }
     }
+    /// P2/B6: an A2 lease after any A3 operation in the same custody was
+    /// refused CUSTODY_METADATA_CHANGED (before = the A3's revision, after =
+    /// none because A2 fetches no metadata). A2 has no metadata dependency.
+    #[test]
+    fn a2_revalidation_ignores_a_revision_left_by_an_earlier_a3() {
+        let mut hw=VaultHardware::simulated(Profile::L2,enclave_crypto::time::now_unix()).unwrap();
+        hw.simulated=false;
+        let earlier=Some(crate::metadata_source::MetadataRevision::fixture());
+        let now=enclave_crypto::time::now_unix();
+        hw.revalidate_metadata(earlier.clone(),Profile::L2,ActionClass::A2,now).unwrap();
+        hw.revalidate_metadata(earlier.clone(),Profile::L1,ActionClass::A3,now).unwrap();
+        // A3 at L2 still depends on authenticated metadata and still refuses
+        // without it.
+        assert!(hw.revalidate_metadata(earlier,Profile::L2,ActionClass::A3,now).is_err());
+    }
+    fn l2_service() -> std::sync::Arc<VaultService> {
+        let hw=VaultHardware::simulated(Profile::L2,enclave_crypto::time::now_unix()).unwrap();
+        VaultService::start(VaultConfig{profile:Profile::L2,..VaultConfig::default()},hw).unwrap()
+    }
+    fn provision(service:&VaultService,operator:&PeerCredentials)->enclave_crypto::namespace::WrappedNamespaceKey {
+        match service.handle(operator,VaultRequest::WrapCasKey{namespace:"models".into(),epoch:1,wrapping_epoch:1,key:SecretMaterial(vec![7;32])}).unwrap() {VaultResponse::WrappedCasKey(v)=>v,_=>panic!("wrong response")}
+    }
+
+    /// FS-703 §3.5 Option C: at L2 the default signed mode gives every
+    /// provisioned key a Secure Enclave-only access envelope, and reads go
+    /// through it as an A2 operation; the admin envelope stays YubiKey-bound.
+    #[test]
+    fn l2_a2_lease_mode_reads_through_the_access_envelope_with_the_same_dek() {
+        let service=l2_service();
+        let operator=PeerCredentials::local(enclave_core::ipc::geteuid(),0);
+        let wrapped=provision(&service,&operator);
+        let access=service.lock_state().unwrap().cas_keyring.access_for(&wrapped).unwrap().expect("access envelope registered");
+        assert_ne!(access.envelope_hex,wrapped.envelope_hex);
+        let (operation,chosen)=service.namespace_read_path(&wrapped).unwrap();
+        assert!(matches!(operation,NamespaceCustodyOperation::Access));
+        assert_eq!(operation.action(),ActionClass::A2);
+        assert_eq!(chosen,Some(access));
+        let lease=match service.handle(&operator,VaultRequest::UnwrapCasKey{wrapped:wrapped.clone()}).unwrap() {VaultResponse::CasKey{key,lease}=>{assert_eq!(key.0,vec![7;32]);lease},_=>panic!("wrong response")};
+        assert!(matches!(service.handle(&operator,VaultRequest::CheckCasKeyLease(lease)).unwrap(),VaultResponse::CasKeyLeaseValid));
+        // A tampered access envelope never yields a key.
+        {let mut state=service.lock_state().unwrap();let mut bad=state.cas_keyring.access_for(&wrapped).unwrap().unwrap();
+            bad.envelope_hex.replace_range(0..2,if &bad.envelope_hex[0..2]=="00"{"01"}else{"00"});
+            state.cas_keyring.register_access(&wrapped,bad).unwrap();}
+        assert!(service.handle(&operator,VaultRequest::UnwrapCasKey{wrapped}).is_err());
+    }
+
+    /// P2 on real hardware: an access read is a full ceremony there, and its
+    /// lease was cut at the 10 s ceremony cap although it advertised 60 s.
+    /// CAS renews 20 s before the advertised expiry, so every download died
+    /// 10 s in (CAS_KEY_LEASE_REVOKED). The cap bounds the release handoff
+    /// only; the lease keeps the lifetime it states.
+    #[test]
+    fn l2_full_ceremony_access_lease_outlives_the_ceremony_cap() {
+        let service=l2_service();
+        let operator=PeerCredentials::local(enclave_core::ipc::geteuid(),0);
+        let wrapped=provision(&service,&operator);
+        service.lock_ceremony().unwrap().hw.simulated=false;
+        let (operation,_)=service.namespace_read_path(&wrapped).unwrap();
+        assert!(matches!(operation,NamespaceCustodyOperation::Access));
+        let start=SystemClock::default().now_ns();
+        let (_,lease,handoff)=service.cas_key_custody_for_started(&operator,&wrapped,operation,start).unwrap();
+        // The handoff stays inside the ceremony cap.
+        assert_eq!(handoff,Some(start+crate::ceremony::CEREMONY_BUDGET_NS));
+        let deadline=*service.lock_state().unwrap().cas_key_deadlines.get(&lease.id).expect("lease deadline");
+        let advertised_s=lease.expires_unix-enclave_crypto::time::now_unix();
+        assert!(advertised_s>20,"lease advertises {advertised_s} s");
+        assert!(deadline>start+crate::ceremony::CEREMONY_BUDGET_NS+10_000_000_000,
+            "custody must honour the advertised lifetime past the ceremony cap");
+    }
+
+    #[test]
+    fn l2_a3_per_unwrap_mode_keeps_the_yubikey_bound_path_and_writes_no_access_envelope() {
+        let service=l2_service();
+        service.set_namespace_access(enclave_core::host_config::NamespaceAccess::A3PerUnwrap).unwrap();
+        let operator=PeerCredentials::local(enclave_core::ipc::geteuid(),0);
+        let wrapped=provision(&service,&operator);
+        assert_eq!(service.lock_state().unwrap().cas_keyring.access_for(&wrapped).unwrap(),None);
+        let (operation,chosen)=service.namespace_read_path(&wrapped).unwrap();
+        assert!(matches!(operation,NamespaceCustodyOperation::Unwrap)&&chosen.is_none());
+        assert!(matches!(service.handle(&operator,VaultRequest::UnwrapCasKey{wrapped:wrapped.clone()}).unwrap(),VaultResponse::CasKey{key,..} if key.0==vec![7;32]));
+        // Switching to the A2 lease later does not invent an access envelope:
+        // keys provisioned under the strict mode keep the A3 path.
+        service.set_namespace_access(Default::default()).unwrap();
+        assert!(service.lock_state().unwrap().cas_keyring.access_for(&wrapped).unwrap().is_none());
+        let (operation,_)=service.namespace_read_path(&wrapped).unwrap();
+        assert!(matches!(operation,NamespaceCustodyOperation::Unwrap));
+    }
+
+    #[test]
+    fn namespace_access_lease_applies_only_at_l2_and_refuses_an_unsigned_bound() {
+        let service=l2_service();
+        assert_eq!(service.namespace_access_lease_s(Profile::L2).unwrap(),Some(900));
+        assert_eq!(service.namespace_access_lease_s(Profile::L1).unwrap(),None);
+        assert_eq!(service.namespace_access_lease_s(Profile::L3).unwrap(),None);
+        assert!(service.set_namespace_access(enclave_core::host_config::NamespaceAccess::A2Lease{lease_ttl_s:3600}).is_err());
+        service.set_namespace_access(enclave_core::host_config::NamespaceAccess::A2Lease{lease_ttl_s:120}).unwrap();
+        assert_eq!(service.namespace_access_lease_s(Profile::L2).unwrap(),Some(120));
+    }
+
     #[test]
     fn f38_custody_actual_orchestration_fixture_and_wipe_revokes_lease() {
         // Explicit software hardware fixture; no SEP/FIDO production claim.
@@ -3182,6 +3463,39 @@ mod cas_namespace_tests {
         if self.resume.recv_timeout(std::time::Duration::from_secs(3)).is_err(){return BiometricOutcome::TimedOut;}
         self.inner.evaluate(prompt)
     }}
+    /// B6 ("airplane-safe"): with the YubiKey unplugged, L2 tokenizing still
+    /// works and routes by class: C3 to the A3 envelope, C4 with a signed
+    /// grant to the A4 envelope, C4 without a grant and PAN erased. Tokenizing
+    /// seals to public envelopes, so it needs no decryption factor; reading
+    /// back (A3 detokenize) refuses while the key is absent.
+    #[test]
+    fn b6_l2_tokenize_routes_by_class_with_the_key_absent() {
+        use ed25519_dalek::Signer;
+        use crate::vault::{ReversibleTokenizeGrant, StoredTier};
+        let policy=ed25519_dalek::SigningKey::from_bytes(&[91;32]);
+        let now=enclave_crypto::time::now_unix();
+        let svc=VaultService::start(VaultConfig{profile:Profile::L2,grant_key:Some(policy.verifying_key()),..Default::default()},
+            VaultHardware::simulated(Profile::L2,now).unwrap()).unwrap();
+        svc.lock_ceremony().unwrap().hw.yubikey=None; // key unplugged
+        let me=PeerCredentials::local(enclave_core::ipc::geteuid(),0);
+        let exp=now+3600;
+        let grant=ReversibleTokenizeGrant{workflow:"fraud-review".into(),profile:Profile::L2,expires_unix:exp,
+            signature:policy.sign(&ReversibleTokenizeGrant::message("fraud-review",Profile::L2,exp)).to_bytes().to_vec()};
+        let tokenize=|value:&str,declared:Option<PiiKind>,grant:Option<ReversibleTokenizeGrant>| {
+            let VaultResponse::Tokens(t)=svc.handle(&me,VaultRequest::Tokenize{items:vec![TokenizeItem{value:value.into(),declared}],bulk_set:false,grant}).unwrap() else {panic!("tokens")};
+            t.into_iter().next().unwrap()
+        };
+        let c3=tokenize("jane@example.com",None,None);
+        assert!(c3.reversible&&c3.tier==Some(StoredTier::A3),"C3 goes to the A3 envelope");
+        let c4=tokenize("078-05-1120",Some(PiiKind::Ssn),Some(grant));
+        assert!(c4.reversible&&c4.tier==Some(StoredTier::A4),"C4 with a grant goes to the A4 envelope");
+        let c4_erased=tokenize("078-05-1120",Some(PiiKind::Ssn),None);
+        assert!(!c4_erased.reversible&&c4_erased.tier.is_none(),"C4 without a grant is erased");
+        let pan=tokenize("4111 1111 1111 1111",Some(PiiKind::Pan),None);
+        assert!(!pan.reversible&&pan.tier.is_none(),"PAN is erased");
+        let error=svc.handle(&me,VaultRequest::Detokenize{surrogates:vec![c3.token],draft:Box::new(synthetic_intent_draft(Profile::L2))}).unwrap_err();
+        assert!(error.reason.contains("YUBIKEY")||error.reason.contains("AUTHENTICATOR"),"A3 refuses with the key absent: {error}");
+    }
     fn synthetic_intent_draft(profile: Profile) -> enclave_core::intent_draft::IntentDraftV1 {
         enclave_core::intent_draft::IntentDraftV1 {
             action_class: ActionClass::A3, profile, data_class: enclave_core::label::Conf::C3,
@@ -3400,6 +3714,8 @@ mod envelope_lifecycle_tests {
                 while !stopping.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((mut stream,_))=>{
+                            // macOS: accepted sockets inherit the listener's O_NONBLOCK.
+                            stream.set_nonblocking(false).unwrap();
                             stream.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
                             let request=ipc::read_frame(&mut stream).unwrap();
                             let Request::FetchCustodyTarget{target}=ipc::from_cbor(&request).unwrap();
@@ -3454,7 +3770,7 @@ mod envelope_lifecycle_tests {
         }
     }
     impl Drop for Fixture {
-        fn drop(&mut self){self.stop.store(true,Ordering::SeqCst);if let Some(worker)=self.worker.take(){worker.join().unwrap();}let _=std::fs::remove_dir_all(&self.root);}
+        fn drop(&mut self){self.stop.store(true,Ordering::SeqCst);if let Some(worker)=self.worker.take(){let joined=worker.join();if !std::thread::panicking(){joined.unwrap();}}let _=std::fs::remove_dir_all(&self.root);}
     }
     fn ingest(service:&VaultService,value:&str)->EnclaveResult<VaultResponse> {
         service.handle(&PeerCredentials::local(enclave_core::ipc::geteuid(),0),VaultRequest::Tokenize{items:vec![TokenizeItem{value:value.into(),declared:Some(PiiKind::Email)}],bulk_set:false,grant:None})

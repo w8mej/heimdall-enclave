@@ -26,7 +26,7 @@ cargo test -p enclave-zk-auditor --test benchmark_slots -- --nocapture
 
 echo ""
 echo "--- 3. Measuring IPC Framing & Hash-Chained Write Barrier Latency ---"
-python3 - <<'EOF'
+python3 - << 'EOF'
 import time
 import hashlib
 import statistics

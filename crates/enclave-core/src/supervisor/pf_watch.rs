@@ -289,7 +289,7 @@ impl Shared {
         Ok(())
     }
     fn advance(&self, counter: &AtomicU64, source: Source) -> Check<u64> {
-        match counter.try_update(Ordering::SeqCst, Ordering::SeqCst, |value| value.checked_add(1)) {
+        match counter.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| value.checked_add(1)) {
             Ok(old) => Ok(old + 1),
             Err(_) => { let error = Failure::new(source, Reason::CounterOverflow); self.record(error, false); Err(error) }
         }
@@ -303,7 +303,7 @@ impl Shared {
     fn tick(&self) -> Check<u64> { self.advance(&self.ticks, Source::Kqueue) }
     fn resource_acquired(&self, source: Source) { let _ = self.advance(&self.resources[source.slot()], source); }
     fn resource_released(&self, source: Source) {
-        if self.resources[source.slot()].try_update(Ordering::SeqCst, Ordering::SeqCst, |value| value.checked_sub(1)).is_err() {
+        if self.resources[source.slot()].fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| value.checked_sub(1)).is_err() {
             self.record(Failure::new(source, Reason::CounterOverflow), true);
         }
     }
@@ -356,7 +356,7 @@ impl Drop for NativeRepairObservation {
             self.shared.terminal_veto();
             self.shared.repair_unknown.store(true, Ordering::SeqCst);
         }
-        if self.shared.repair_native_active.try_update(Ordering::SeqCst, Ordering::SeqCst,
+        if self.shared.repair_native_active.fetch_update(Ordering::SeqCst, Ordering::SeqCst,
             |value| value.checked_sub(1)).is_err() {
             self.shared.terminal_veto();
             self.shared.repair_unknown.store(true, Ordering::SeqCst);
@@ -383,7 +383,7 @@ impl Shared {
         -> Check<NativeRepairObservation> {
         // Count BEFORE reading closed and BEFORE any actual native entry.
         // A handoff closes admission BEFORE reading this same SeqCst count.
-        if self.repair_native_active.try_update(Ordering::SeqCst, Ordering::SeqCst,
+        if self.repair_native_active.fetch_update(Ordering::SeqCst, Ordering::SeqCst,
             |value| value.checked_add(1)).is_err() {
             self.terminal_veto(); self.repair_unknown.store(true, Ordering::SeqCst);
             return Err(Failure::new(source, Reason::RepairObservationUnknown));
@@ -619,7 +619,7 @@ fn retain_bundle(slot: &OnceLock<Box<Resources>>, bundle: Box<Resources>) {
         // Preserve the exact owner even after an unexpected second insertion.
         // No blocking registry lock, native cleanup, retry or lost JoinHandle.
         bundle.shared.terminal_veto();
-        let _ = RETENTION_COLLISIONS.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_add(1)));
+        let _ = RETENTION_COLLISIONS.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_add(1)));
         std::mem::forget(bundle);
     }
 }

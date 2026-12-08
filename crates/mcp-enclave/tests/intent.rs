@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use depot_enclave::deploy::{evaluate_intent_bootstrap, ConsoleUidProvider};
-use depot_enclave::launchd::{intent_plist, Layout, INTENT_LABEL};
+use mcp_enclave::deploy::{evaluate_intent_bootstrap, ConsoleUidProvider};
+use mcp_enclave::launchd::{intent_plist, Layout, INTENT_LABEL};
 
 struct MockConsoleProvider {
     uid: Option<u32>,
@@ -78,7 +78,7 @@ fn test_console_uid_logic_injected_provider() {
 
 #[test]
 fn test_healthcheck_reports_intent_telemetry() {
-    let (_, _, details) = depot_enclave::deploy::health::run_healthcheck("L1");
+    let (_, _, details) = mcp_enclave::deploy::health::run_healthcheck("L1");
     let intent_info = details
         .get("intent_agent")
         .expect("intent_agent missing in health telemetry");

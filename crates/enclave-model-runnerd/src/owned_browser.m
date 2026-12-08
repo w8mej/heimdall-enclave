@@ -106,7 +106,7 @@ int enclave_webkit_eval(void *handle,const char *source,unsigned char *output,si
         }];
         if (!pump_until(^BOOL{return done;},3)) { owner.failed=YES;[owner.view stopLoading];return -4; }
         if (!data||data.length>=cap) return -5;
-        medepoty(output,data.bytes,data.length);
+        memcpy(output,data.bytes,data.length);
         return (int)data.length;
     } @catch(NSException *exception) { return -6; } }
 }

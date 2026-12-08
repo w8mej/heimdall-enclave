@@ -55,7 +55,7 @@ fn state_for(c:&ReleaseConfig,client:&TufClient,high_water:i64)->ReleaseState {
 }
 fn complete_inventory(t:&DeploymentTarget,descriptor:&str)->Vec<u8> {
     let mut paths=BTreeSet::<String>::from(["codesign-pins.json".into()]);
-    for binary in ["depot-enclave","enclave-model-runnerd","enclave-swarm-syncd","enclave-apfs-broker",
+    for binary in ["mcp-enclave","enclave-model-runnerd","enclave-swarm-syncd","enclave-apfs-broker",
         "enclave-agent-runtime","enclave-zk-auditor","enclave-cdp-browser","enclave-client-gateway","enclave-intent"] {
         paths.insert(format!("bin/{binary}"));
     }
@@ -72,7 +72,7 @@ fn complete_inventory(t:&DeploymentTarget,descriptor:&str)->Vec<u8> {
     for path in ["SHA256SUMS","custody.entitlements","yubikey-transport","install.sh","uninstall.sh","public-trust.sh",
         "fido-mds/yubico.json","launchd/provision-accounts.sh","launchd/enclave-daemon.entitlements"] {paths.insert(path.into());}
     for name in ["root.json","timestamp.json","snapshot.json","targets.json","enclave-host-config.json",
-        "enclave-policy.cedar.v1.json","vk_manifest.json","enclave-distribution-v1.json"] {paths.insert(format!("tuf/repo/{name}"));}
+        "enclave-policy.cedar.v1.json","vk_manifest.json","enclave-distribution-v1.json","enclave-calib-eval-v1.jsonl","enclave-rollup-trust-v1.json"] {paths.insert(format!("tuf/repo/{name}"));}
     if t.profile!=Profile::L1 {
         for name in [enclave_core::custody_metadata::FIDO_MDS_TARGET,
             enclave_core::custody_metadata::CustodyTarget::EnvelopePolicy.target_name()] {

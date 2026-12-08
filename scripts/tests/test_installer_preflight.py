@@ -5,22 +5,20 @@ This does not establish Darwin platform checks or signature validity. Every
 host-mutating command before provisioning is inert, and provisioning always
 terminates the shell before the remainder of the installer can execute.
 """
-
 import os
+from pathlib import Path
 import shlex
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class InstallerPreflight(unittest.TestCase):
     def run_installer(self, profile, preflight_exit, signature_exit=0, broker=True):
-        with tempfile.TemporaryDirectory(
-            prefix="depot-f113-", dir=ROOT / "target"
-        ) as tmp:
+        with tempfile.TemporaryDirectory(prefix="depot-f113-", dir=ROOT / "target") as tmp:
             base = Path(tmp)
             stage = base / "stage"
             (stage / "bin").mkdir(parents=True)
@@ -37,43 +35,19 @@ class InstallerPreflight(unittest.TestCase):
             (stage / "fido-mds").mkdir()
             (stage / "fido-mds/yubico.json").write_text('{"entries":[]}')
             (stage / "launchd").mkdir()
-            for name in (
-                "supervisor",
-                "zk",
-                "custody",
-                "cas",
-                "adapter",
-                "ifc",
-                "browser",
-                "hydrate",
-                "gateway",
-                "apfs-broker",
-                "intent",
-                "oidc-broker",
-            ):
-                (
-                    stage / "launchd" /
-                    ("com.enterprise.enclave." + name + ".plist")
-                ).write_text("fixture")
-            (stage / "tuf/repo").mkdir(parents=True)
-            for trust_name in (
-                "root.json",
-                "timestamp.json",
-                "snapshot.json",
-                "targets.json",
-                "enclave-host-config.json",
-                "enclave-policy.cedar.v1.json",
-                "vk_manifest.json",
-                "enclave-distribution-v1.json",
-            ):
-                (stage / "tuf/repo" / trust_name).write_text("{}")
+            for name in ('supervisor', 'zk', 'custody', 'cas', 'adapter', 'ifc', 'browser', 'hydrate', 'gateway', 'apfs-broker', 'intent', 'oidc-broker'):
+                (stage / 'launchd' / ('com.enterprise.enclave.' +
+                 name + '.plist')).write_text('fixture')
+            (stage / 'tuf/repo').mkdir(parents=True)
+            for trust_name in ('root.json', 'timestamp.json', 'snapshot.json', 'targets.json', 'enclave-host-config.json', 'enclave-policy.cedar.v1.json', 'vk_manifest.json', 'enclave-distribution-v1.json', 'enclave-calib-eval-v1.jsonl', 'enclave-rollup-trust-v1.json'):
+                (stage / 'tuf/repo' / trust_name).write_text('{}')
             log = base / "calls"
             args = base / "args"
-            cli = stage / "bin/depot-enclave"
+            cli = stage / "bin/mcp-enclave"
             cli.write_text(
                 "#!/bin/sh\n"
                 '[ "$1" = deploy ] || exit 0\n'
-                f'printf \'preflight|%s|%s\\n\' "$PATH" "${{F113_CANARY-unset}}" >> {shlex.quote(str(log))}\n'
+                f"printf 'preflight|%s|%s\\n' \"$PATH\" \"${{F113_CANARY-unset}}\" >> {shlex.quote(str(log))}\n"
                 f"printf '%s\\n' \"$@\" > {shlex.quote(str(args))}\n"
                 f"exit {preflight_exit}\n"
             )
@@ -97,21 +71,11 @@ sh() {{ echo provision >> {shlex.quote(str(log))}; exit 73; }}
 """
             script = base / "installer.sh"
             script.write_text(
-                fixture + (ROOT / "packaging/macos/install.sh").read_text()
-            )
-            env = dict(
-                os.environ,
-                depot_DIST=str(stage),
-                depot_PROFILE=profile,
-                F113_CANARY="must-be-cleared",
-            )
-            result = subprocess.run(
-                ["/bin/sh", str(script)],
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
+                fixture + (ROOT / "packaging/macos/install.sh").read_text())
+            env = dict(os.environ, depot_DIST=str(stage), depot_PROFILE=profile,
+                       F113_CANARY="must-be-cleared")
+            result = subprocess.run(["/bin/sh", str(script)], env=env,
+                                    capture_output=True, text=True, timeout=10)
             calls = log.read_text().splitlines() if log.exists() else []
             arguments = args.read_text().splitlines() if args.exists() else []
             return result, calls, arguments
@@ -121,10 +85,8 @@ sh() {{ echo provision >> {shlex.quote(str(log))}; exit 73; }}
         self.assertEqual(result.returncode, 10, result.stdout + result.stderr)
         self.assertNotIn("provision", calls)
         self.assertEqual(args, ["deploy", "preflight", "--profile", "L2"])
-        self.assertLess(
-            calls.index("signature"),
-            next(i for i, c in enumerate(calls) if c.startswith("preflight|")),
-        )
+        self.assertLess(calls.index("signature"), next(
+            i for i, c in enumerate(calls) if c.startswith("preflight|")))
 
     def test_valid_preflight_allows_provisioning_for_each_profile(self):
         for profile in ("L1", "L2", "L3"):

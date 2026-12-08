@@ -22,8 +22,9 @@
 (allow mach-lookup (global-name "com.apple.system.logger"))
 ;; Peer code-identity verification (Security.framework / SecCode)
 (allow mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))
-;; System power monitoring (GAP-16)
-(allow iokit-open (iokit-user-client-class "IOPMrootDomain"))
+;; System power monitoring (GAP-16): IORegisterForSystemPower opens the root
+;; domain's user client, RootDomainUserClient (not the IOPMrootDomain service).
+(allow iokit-open (iokit-user-client-class "RootDomainUserClient"))
 (allow mach-lookup (global-name "com.apple.iokit.powerdxpc") (global-name "com.apple.PowerManagement.control"))
 ;; Supervisor Mach exception port (GAP-12)
 (allow mach-lookup (global-name "com.enterprise.enclave.exception"))
@@ -31,6 +32,11 @@
 (allow file-read-metadata (literal "/private/var/run/enclave") (literal "/private/var/log/enclave"))
 (allow file-read* file-write* (subpath "/private/var/run/enclave/adapter") (subpath "/private/var/log/enclave/adapter"))
 (allow file-read* file-write* (subpath "/private/var/db/enclave/adapter"))
+(allow file-read-data file-read-metadata (literal "/private/var/db/enclave"))
+(allow file-read-data file-read-metadata (literal "/private/var/db"))
+(allow file-read-data file-read-metadata (literal "/private/var"))
+(allow file-read-data file-read-metadata (literal "/private"))
+(allow file-read-data file-read-metadata (literal "/"))
 (allow network-bind network-inbound (local unix-socket (subpath "/private/var/run/enclave/adapter")))
 (allow network-outbound (remote unix-socket (subpath "/private/var/run/enclave")))
 ;; Weights arrive only as read-only SCM_RIGHTS FDs from UID 702.

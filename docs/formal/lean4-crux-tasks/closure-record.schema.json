@@ -1,0 +1,1006 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lean 4 crux slice closure record",
+  "description": "Evidence index; a trusted verifier must inspect and reproduce claims. A record is not itself proof or a reward verdict.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task_id",
+    "kind",
+    "status",
+    "contract_sha256",
+    "snapshot",
+    "configurations",
+    "claims",
+    "assumptions",
+    "tests",
+    "mutations",
+    "native_evidence",
+    "documentation",
+    "audits",
+    "remaining_gaps",
+    "timing"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^L4G-(0[0-9]|1[0-9]|2[01])[A-I]$",
+      "enum": [
+        "L4G-00A",
+        "L4G-00B",
+        "L4G-01A",
+        "L4G-01B",
+        "L4G-02A",
+        "L4G-02B",
+        "L4G-03A",
+        "L4G-03B",
+        "L4G-04A",
+        "L4G-04B",
+        "L4G-05A",
+        "L4G-05B",
+        "L4G-05C",
+        "L4G-06A",
+        "L4G-06B",
+        "L4G-07A",
+        "L4G-07B",
+        "L4G-08A",
+        "L4G-08B",
+        "L4G-09A",
+        "L4G-09B",
+        "L4G-10A",
+        "L4G-10B",
+        "L4G-11A",
+        "L4G-11B",
+        "L4G-12A",
+        "L4G-12B",
+        "L4G-12C",
+        "L4G-13A",
+        "L4G-13B",
+        "L4G-14A",
+        "L4G-14B",
+        "L4G-14C",
+        "L4G-15A",
+        "L4G-15B",
+        "L4G-16A",
+        "L4G-16B",
+        "L4G-16C",
+        "L4G-17A",
+        "L4G-17B",
+        "L4G-17C",
+        "L4G-18A",
+        "L4G-18B",
+        "L4G-19A",
+        "L4G-19B",
+        "L4G-19C",
+        "L4G-19D",
+        "L4G-19E",
+        "L4G-19F",
+        "L4G-19G",
+        "L4G-19H",
+        "L4G-19I",
+        "L4G-20A",
+        "L4G-20B",
+        "L4G-20C",
+        "L4G-21A",
+        "L4G-21B"
+      ]
+    },
+    "status": {
+      "enum": [
+        "PLANNED",
+        "IN_PROGRESS",
+        "BLOCKED",
+        "CLOSED"
+      ]
+    },
+    "contract_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "git_head",
+        "source_manifest_path",
+        "source_manifest_sha256",
+        "dirty_tree",
+        "toolchain_manifest_path"
+      ],
+      "properties": {
+        "git_head": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40,64}$"
+        },
+        "source_manifest_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_manifest_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "dirty_tree": {
+          "type": "boolean"
+        },
+        "toolchain_manifest_path": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "configurations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "level",
+          "objective",
+          "theorems",
+          "statement_manifest",
+          "definition_manifest",
+          "source_symbols",
+          "callers",
+          "supported_domain",
+          "exclusions"
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "model",
+              "source_correspondence",
+              "regression",
+              "native",
+              "design",
+              "infrastructure",
+              "audit"
+            ]
+          },
+          "objective": {
+            "type": "string",
+            "minLength": 1
+          },
+          "theorems": {
+            "$ref": "#/$defs/strings"
+          },
+          "statement_manifest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "definition_manifest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_symbols": {
+            "$ref": "#/$defs/strings"
+          },
+          "callers": {
+            "$ref": "#/$defs/strings"
+          },
+          "supported_domain": {
+            "type": "string",
+            "minLength": 1
+          },
+          "exclusions": {
+            "$ref": "#/$defs/strings"
+          }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "contract",
+          "disposition",
+          "evidence"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "contract": {
+            "type": "string",
+            "minLength": 1
+          },
+          "disposition": {
+            "enum": [
+              "proved",
+              "explicit_primitive",
+              "native_observed",
+              "unfulfilled"
+            ]
+          },
+          "evidence": {
+            "$ref": "#/$defs/strings"
+          }
+        }
+      }
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/execution"
+      }
+    },
+    "mutations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "description",
+          "control_kind",
+          "expected",
+          "observed",
+          "execution"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "control_kind": {
+            "enum": [
+              "semantic",
+              "mechanical"
+            ]
+          },
+          "expected": {
+            "const": "REJECT"
+          },
+          "observed": {
+            "enum": [
+              "REJECT",
+              "ACCEPT",
+              "NOT_RUN",
+              "BLOCKED"
+            ]
+          },
+          "execution": {
+            "$ref": "#/$defs/execution"
+          }
+        }
+      }
+    },
+    "native_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "case",
+          "status",
+          "host_or_vm",
+          "os_version",
+          "hardware",
+          "release_configuration",
+          "actions",
+          "observations",
+          "restoration",
+          "artifacts"
+        ],
+        "properties": {
+          "case": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "NOT_RUN",
+              "BLOCKED"
+            ]
+          },
+          "host_or_vm": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "os_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hardware": {
+            "$ref": "#/$defs/strings"
+          },
+          "release_configuration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actions": {
+            "$ref": "#/$defs/strings"
+          },
+          "observations": {
+            "$ref": "#/$defs/strings"
+          },
+          "restoration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/artifact"
+            }
+          }
+        }
+      }
+    },
+    "documentation": {
+      "$ref": "#/$defs/strings"
+    },
+    "audits": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pass",
+          "reviewer",
+          "independent_of_implementer",
+          "status",
+          "findings",
+          "evidence"
+        ],
+        "properties": {
+          "pass": {
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "reviewer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "independent_of_implementer": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "NOT_RUN",
+              "BLOCKED"
+            ]
+          },
+          "findings": {
+            "$ref": "#/$defs/strings"
+          },
+          "evidence": {
+            "$ref": "#/$defs/strings"
+          }
+        }
+      }
+    },
+    "remaining_gaps": {
+      "$ref": "#/$defs/strings"
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "started_at_utc",
+        "finished_at_utc",
+        "wall_seconds",
+        "active_proof_seconds",
+        "setup_build_review_wait_notes"
+      ],
+      "properties": {
+        "started_at_utc": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "finished_at_utc": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "wall_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "active_proof_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "setup_build_review_wait_notes": {
+          "type": "string"
+        }
+      }
+    },
+    "kind": {
+      "enum": [
+        "proof",
+        "infrastructure",
+        "design",
+        "native",
+        "audit"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "CLOSED"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "claims": {
+            "minItems": 1
+          },
+          "configurations": {
+            "minItems": 1
+          },
+          "documentation": {
+            "minItems": 1
+          },
+          "remaining_gaps": {
+            "maxItems": 0
+          },
+          "assumptions": {
+            "items": {
+              "properties": {
+                "disposition": {
+                  "not": {
+                    "const": "unfulfilled"
+                  }
+                }
+              }
+            }
+          },
+          "audits": {
+            "minItems": 2,
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "pass": {
+                      "const": 1
+                    },
+                    "status": {
+                      "const": "PASS"
+                    }
+                  },
+                  "required": [
+                    "pass",
+                    "status"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "pass": {
+                      "const": 2
+                    },
+                    "status": {
+                      "const": "PASS"
+                    }
+                  },
+                  "required": [
+                    "pass",
+                    "status"
+                  ]
+                }
+              }
+            ]
+          },
+          "tests": {
+            "items": {
+              "if": {
+                "properties": {
+                  "required_for_closure": {
+                    "const": true
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "status": {
+                    "const": "PASS"
+                  },
+                  "artifacts": {
+                    "minItems": 1
+                  },
+                  "exit_code": {
+                    "const": 0
+                  },
+                  "expected_exit_code": {
+                    "const": 0
+                  },
+                  "failed": {
+                    "enum": [
+                      0,
+                      null
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "mutations": {
+            "items": {
+              "if": {
+                "properties": {
+                  "execution": {
+                    "properties": {
+                      "required_for_closure": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "observed": {
+                    "const": "REJECT"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "CLOSED"
+          },
+          "kind": {
+            "const": "proof"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "claims": {
+            "contains": {
+              "properties": {
+                "level": {
+                  "enum": [
+                    "model",
+                    "source_correspondence"
+                  ]
+                },
+                "theorems": {
+                  "minItems": 1
+                },
+                "statement_manifest": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "definition_manifest": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "tests": {
+            "minItems": 1,
+            "contains": {
+              "properties": {
+                "required_for_closure": {
+                  "const": true
+                },
+                "status": {
+                  "const": "PASS"
+                },
+                "matched_cases": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "mutations": {
+            "minItems": 1,
+            "contains": {
+              "properties": {
+                "control_kind": {
+                  "const": "semantic"
+                },
+                "observed": {
+                  "const": "REJECT"
+                },
+                "execution": {
+                  "properties": {
+                    "required_for_closure": {
+                      "const": true
+                    },
+                    "status": {
+                      "const": "PASS"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "CLOSED"
+          },
+          "kind": {
+            "const": "native"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "native_evidence": {
+            "minItems": 1,
+            "contains": {
+              "properties": {
+                "status": {
+                  "const": "PASS"
+                },
+                "host_or_vm": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "os_version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "release_configuration": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "actions": {
+                  "minItems": 1
+                },
+                "observations": {
+                  "minItems": 1
+                },
+                "restoration": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "artifacts": {
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task_id": {
+            "enum": [
+              "L4G-21A",
+              "L4G-21B"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "const": "audit"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task_id": {
+            "enum": [
+              "L4G-19A"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "const": "design"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task_id": {
+            "enum": [
+              "L4G-00B"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "const": "infrastructure"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task_id": {
+            "enum": [
+              "L4G-12C",
+              "L4G-20C"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "const": "native"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "task_id": {
+            "enum": [
+              "L4G-00A",
+              "L4G-01A",
+              "L4G-01B",
+              "L4G-02A",
+              "L4G-02B",
+              "L4G-03A",
+              "L4G-03B",
+              "L4G-04A",
+              "L4G-04B",
+              "L4G-05A",
+              "L4G-05B",
+              "L4G-05C",
+              "L4G-06A",
+              "L4G-06B",
+              "L4G-07A",
+              "L4G-07B",
+              "L4G-08A",
+              "L4G-08B",
+              "L4G-09A",
+              "L4G-09B",
+              "L4G-10A",
+              "L4G-10B",
+              "L4G-11A",
+              "L4G-11B",
+              "L4G-12A",
+              "L4G-12B",
+              "L4G-13A",
+              "L4G-13B",
+              "L4G-14A",
+              "L4G-14B",
+              "L4G-14C",
+              "L4G-15A",
+              "L4G-15B",
+              "L4G-16A",
+              "L4G-16B",
+              "L4G-16C",
+              "L4G-17A",
+              "L4G-17B",
+              "L4G-17C",
+              "L4G-18A",
+              "L4G-18B",
+              "L4G-19B",
+              "L4G-19C",
+              "L4G-19D",
+              "L4G-19E",
+              "L4G-19F",
+              "L4G-19G",
+              "L4G-19H",
+              "L4G-19I",
+              "L4G-20A",
+              "L4G-20B"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "const": "proof"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "configuration",
+        "status",
+        "exit_code",
+        "matched_cases",
+        "passed",
+        "failed",
+        "ignored",
+        "artifacts",
+        "notes",
+        "required_for_closure",
+        "expected_exit_code"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "configuration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "NOT_RUN",
+            "BLOCKED"
+          ]
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "matched_cases": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "passed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "failed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "ignored": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artifact"
+          }
+        },
+        "notes": {
+          "type": "string"
+        },
+        "required_for_closure": {
+          "type": "boolean"
+        },
+        "expected_exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "PASS"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "type": "integer"
+              },
+              "expected_exit_code": {
+                "type": "integer"
+              },
+              "artifacts": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

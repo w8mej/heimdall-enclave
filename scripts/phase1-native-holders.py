@@ -5,19 +5,19 @@ Run on the authorized non-root Mac from this repository. No daemon census,
 installed services, accounts, mounts or privileged operations are exercised.
 An absent observation must be proven: Unknown deliberately fails that assertion.
 """
-
 import hashlib
 import json
 import os
+from pathlib import Path
 import platform
 import signal
 import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
 
-HARNESS = r"""
+
+HARNESS = r'''
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
@@ -93,7 +93,7 @@ int main(int argc,char **argv) {
     printf("{\"summary\":true,\"passed\":%d,\"failed\":%d}\n",passed,failed);
     return failed?1:0;
 }
-"""
+'''
 
 
 def main():
@@ -113,60 +113,30 @@ def main():
     for name in ("target", "other"):
         (scratch / name).write_bytes(bytes(4096))
         (scratch / name).chmod(0o400)
-    command = [
-        "xcrun",
-        "clang",
-        "-Wall",
-        "-Wextra",
-        str(source),
-        str(harness),
-        "-lproc",
-        "-o",
-        str(scratch / "probe"),
-    ]
-    report = {
-        "host": platform.uname()._asdict(),
-        "uid": os.getuid(),
-        "artifact_directory": str(scratch),
-        "revision": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=root, text=True
-        ).strip(),
-        "observer_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-        "harness_sha256": hashlib.sha256(harness.read_bytes()).hexdigest(),
-        "compile_command": command,
-        "scope": "Same-user private fixtures only; not installed cross-UID acceptance",
-    }
+    command = ["xcrun", "clang", "-Wall", "-Wextra",
+               str(source), str(harness), "-lproc", "-o", str(scratch / "probe")]
+    report = {"host": platform.uname()._asdict(), "uid": os.getuid(), "artifact_directory": str(scratch),
+              "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip(),
+              "observer_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+              "harness_sha256": hashlib.sha256(harness.read_bytes()).hexdigest(), "compile_command": command,
+              "scope": "Same-user private fixtures only; not installed cross-UID acceptance"}
     built = subprocess.run(
-        command, cwd=root, capture_output=True, text=True, timeout=30
-    )
-    report.update(
-        compile_exit_code=built.returncode,
-        compile_stdout=built.stdout,
-        compile_stderr=built.stderr,
-    )
+        command, cwd=root, capture_output=True, text=True, timeout=30)
+    report.update(compile_exit_code=built.returncode,
+                  compile_stdout=built.stdout, compile_stderr=built.stderr)
     if built.returncode:
         report["status"] = "COMPILE_FAILED"
         print(json.dumps(report, indent=2))
         return 2
     report["binary_sha256"] = hashlib.sha256(
-        (scratch / "probe").read_bytes()
-    ).hexdigest()
+        (scratch / "probe").read_bytes()).hexdigest()
     start = time.monotonic()
-    process = subprocess.Popen(
-        [str(scratch / "probe"), str(scratch / "target"), str(scratch / "other")],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
+    process = subprocess.Popen([str(scratch / "probe"), str(scratch / "target"), str(scratch / "other")],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
         stdout, stderr = process.communicate(timeout=50)
-        report.update(
-            exit_code=process.returncode,
-            stdout=stdout,
-            stderr=stderr,
-            status="PASS" if process.returncode == 0 else "FAIL",
-        )
+        report.update(exit_code=process.returncode, stdout=stdout, stderr=stderr,
+                      status="PASS" if process.returncode == 0 else "FAIL")
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         stdout, stderr = process.communicate()

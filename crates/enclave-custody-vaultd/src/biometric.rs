@@ -105,6 +105,9 @@ pub enum BiometricOutcome {
     Occluded,
     /// User pressed "Report Suspicious Prompt".
     ReportSuspicious,
+    /// The console session is locked, so no prompt can be shown; refused at
+    /// once instead of waiting out the deadline (`TOUCH_ID_SCREEN_LOCKED`).
+    ScreenLocked,
 }
 
 /// A biometric provider.
@@ -157,6 +160,7 @@ pub fn verify_approval(
         BiometricOutcome::TimedOut => fail!(ETIMEDOUT, "TOUCH_ID_TIMEOUT"),
         BiometricOutcome::Occluded => fail!(EPERM, "UI_OCCLUSION_ABORT"),
         BiometricOutcome::ReportSuspicious => fail!(EPERM, "USER_REPORTED_SUSPICIOUS_PROMPT"),
+        BiometricOutcome::ScreenLocked => fail!(EACCES, "TOUCH_ID_SCREEN_LOCKED"),
     }
 }
 
@@ -176,6 +180,8 @@ pub enum Scripted {
     Occlude,
     /// Report suspicious.
     Report,
+    /// The console session is locked.
+    ScreenLocked,
     /// Sign with a different (re-enrolled fingerprint ⇒ invalidated) key.
     WrongKey,
 }
@@ -257,6 +263,7 @@ impl BiometricProvider for ScriptedCoreAuthUi {
             Scripted::Timeout => BiometricOutcome::TimedOut,
             Scripted::Occlude => BiometricOutcome::Occluded,
             Scripted::Report => BiometricOutcome::ReportSuspicious,
+            Scripted::ScreenLocked => BiometricOutcome::ScreenLocked,
         }
     }
 }
@@ -658,6 +665,9 @@ mod tests {
     fn helper_pin_read_observes_lifecycle_cancel_and_disconnects() {
         use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}, os::unix::net::UnixStream};
         let (client, mut helper) = UnixStream::pair().unwrap();
+        // Before the peer closes: macOS refuses setsockopt (EINVAL) on a
+        // socket whose peer is already gone.
+        helper.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
         let cancelled = Arc::new(AtomicBool::new(false));
         let signal = cancelled.clone();
         let worker = std::thread::spawn(move || {
@@ -669,7 +679,6 @@ mod tests {
         assert_eq!(stream.read_exact_cancellable(&mut [0; 4], &cancelled).unwrap_err().kind(), std::io::ErrorKind::Interrupted);
         assert!(started.elapsed() < Duration::from_millis(500));
         drop(stream);
-        helper.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
         assert_eq!(helper.read(&mut [0]).unwrap(), 0, "cancellation closes the helper's live request");
         worker.join().unwrap();
     }
@@ -726,6 +735,11 @@ mod tests {
                 Scripted::Report,
                 BiometricOutcome::ReportSuspicious,
                 Some("USER_REPORTED_SUSPICIOUS_PROMPT"),
+            ),
+            (
+                Scripted::ScreenLocked,
+                BiometricOutcome::ScreenLocked,
+                Some("TOUCH_ID_SCREEN_LOCKED"),
             ),
         ];
 
@@ -823,6 +837,11 @@ mod tests {
                 b'o', b'u', b's'
             ]
         );
+
+        let mut b_locked = Vec::new();
+        ciborium::into_writer(&BiometricOutcome::ScreenLocked, &mut b_locked).unwrap();
+        // 0x6c = text string of length 12: "ScreenLocked" (the helper's encoding)
+        assert_eq!(b_locked, b"\x6cScreenLocked");
 
         // Pin Approved variant: 1-entry map {"Approved": {"sep_signature": ..., "visible_at_ns": ..., "approved_at_ns": ...}}
         let approved = BiometricOutcome::Approved {

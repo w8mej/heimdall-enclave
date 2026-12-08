@@ -32,8 +32,107 @@ pub(super) struct Worker {
 }
 impl Drop for Worker {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        reap(&mut self.child, |child| child.kill(), REAP_BOUND);
+    }
+}
+
+/// Longest a dropped worker may hold its caller (the runner's operation and
+/// state locks) while it exits.
+const REAP_BOUND: Duration = Duration::from_secs(2);
+const REAP_POLL: Duration = Duration::from_millis(10);
+
+/// Kill and reap a worker within `bound`. B8.2: the installed sandbox once
+/// denied the kill, and an unbounded `wait` then held the runner's locks
+/// forever, so every later bind timed out. A kill that fails, or a child
+/// still alive at the bound, is logged and left; it never blocks the runner.
+fn reap(child: &mut Child, kill: impl FnOnce(&mut Child) -> std::io::Result<()>, bound: Duration) {
+    if let Err(error) = kill(child) {
+        eprintln!(
+            "MLX_WORKER_KILL_FAILED pid={} errno={}",
+            child.id(),
+            error.raw_os_error().unwrap_or(0)
+        );
+    }
+    let deadline = Instant::now() + bound;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(REAP_POLL),
+            Ok(None) => {
+                eprintln!("MLX_WORKER_REAP_TIMEOUT pid={}", child.id());
+                return;
+            }
+            Err(error) => {
+                eprintln!(
+                    "MLX_WORKER_REAP_FAILED pid={} errno={}",
+                    child.id(),
+                    error.raw_os_error().unwrap_or(0)
+                );
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod reap_tests {
+    use super::*;
+
+    #[test]
+    fn a_worker_that_cannot_be_killed_never_blocks_its_caller_past_the_bound() {
+        let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let started = Instant::now();
+        reap(
+            &mut child,
+            |_| Err(std::io::Error::from_raw_os_error(libc::EPERM)),
+            Duration::from_millis(200),
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    /// WL-01 runtime identity: a worker whose build is not the pinned one is
+    /// refused (here: `/bin/sleep` against a wrong cdhash), and the right pin
+    /// is accepted.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_worker_is_held_to_its_pinned_build() {
+        use enclave_core::codesign::CodeRequirement;
+        let out = Command::new("/usr/bin/codesign")
+            .args(["-dvvv", "/bin/sleep"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).into_owned();
+        let cdhash = text
+            .lines()
+            .find_map(|l| l.strip_prefix("CDHash="))
+            .unwrap()
+            .trim()
+            .to_owned();
+        let pinned = |hash: String| CodeRequirement {
+            identifier: "com.apple.sleep".into(),
+            team_id: String::new(),
+            cdhash_allowlist: vec![hash],
+        };
+        let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let pid = child.id() as i32;
+        check_worker_identity(pid, &pinned(cdhash)).unwrap();
+        let error = check_worker_identity(pid, &pinned("00".repeat(20))).unwrap_err();
+        assert!(error.is("MLX_WORKER_IDENTITY_REJECTED"), "{error:?}");
+        reap(&mut child, |c| c.kill(), REAP_BOUND);
+    }
+
+    #[test]
+    fn a_killable_worker_is_reaped() {
+        let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        reap(&mut child, |c| c.kill(), REAP_BOUND);
+        assert!(child.try_wait().unwrap().is_some());
     }
 }
 
@@ -125,8 +224,19 @@ pub(super) fn receive(
 /// Select the worker: the native `enclave-mlx-worker` when depot_MLX_WORKER
 /// names it, otherwise the embedded Python worker under depot_MLX_PYTHON and
 /// depot_MLX_SITE. Both speak the same pipe protocol. Absolute paths only.
+/// The native worker: `depot_MLX_WORKER` when set (development), else in
+/// an installed fixture build the bundled worker (B8.2).
+fn native_worker() -> Option<PathBuf> {
+    if VERIFY_WORKER {
+        return Some(PathBuf::from(super::FIXTURE_WORKER));
+    }
+    std::env::var_os("depot_MLX_WORKER")
+        .map(PathBuf::from)
+        .or_else(|| cfg!(feature = "fixture-mlx").then(|| PathBuf::from(super::FIXTURE_WORKER)))
+}
+
 fn worker_command() -> EnclaveResult<Command> {
-    if let Some(worker) = std::env::var_os("depot_MLX_WORKER").map(PathBuf::from) {
+    if let Some(worker) = native_worker() {
         if !worker.is_absolute() || !worker.is_file() {
             fail!(EINVAL, "MLX_RUNTIME_PATH_INVALID");
         }
@@ -164,7 +274,7 @@ impl MlxBigram {
     /// (native) or depot_MLX_PYTHON and depot_MLX_SITE paths. No inherited
     /// Python path or global installation.
     pub fn load(idx: &TensorIndex, bytes: &[u8], attest: &mut OpAttestor) -> EnclaveResult<Self> {
-        if !cfg!(debug_assertions) {
+        if !crate::backends::mlx::ENABLED {
             fail!(EPERM, "MLX_DEVELOPMENT_ONLY");
         }
         if !cfg!(target_os = "macos") {
@@ -193,7 +303,7 @@ impl MlxBigram {
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
                     .spawn()
-                    .map_err(|_| err!(EIO, "MLX_WORKER_SPAWN"))?;
+                    .map_err(spawn_failed)?;
                 let input = child.stdin.take().ok_or_else(|| err!(EIO, "MLX_STDIN"))?;
                 let output = child.stdout.take().ok_or_else(|| err!(EIO, "MLX_STDOUT"))?;
                 let mut worker = Worker {
@@ -202,6 +312,7 @@ impl MlxBigram {
                     output,
                     failed: false,
                 };
+                verify_worker(&worker)?;
                 nonblocking(worker.input.as_raw_fd())?;
                 nonblocking(worker.output.as_raw_fd())?;
                 let deadline = Instant::now() + Duration::from_secs(10);
@@ -241,12 +352,56 @@ impl CausalBackend for MlxBigram {
     }
 }
 
+/// A worker that cannot start names its OS error in the runner's log (B8.2:
+/// a per-UID process limit showed only as `MLX_WORKER_SPAWN`).
+/// Installed fixture builds run only the bundled worker, and only its pinned
+/// build (WL-01 step 4: runtime identity). Development builds run any
+/// configured worker.
+const VERIFY_WORKER: bool = cfg!(all(feature = "fixture-mlx", not(debug_assertions)));
+
+/// The worker's signing identifier in the code-signing pins.
+pub const WORKER_IDENTIFIER: &str = "com.enterprise.enclave.mlx-worker";
+
+/// Check a just-spawned worker, before it receives any weights or input,
+/// against its pinned cdhash. On a refusal the caller drops the `Worker`,
+/// which kills and reaps it.
+fn verify_worker(worker: &Worker) -> EnclaveResult<()> {
+    if !VERIFY_WORKER {
+        return Ok(());
+    }
+    let requirement = enclave_core::codesign::CodeRequirement::pinned_boundary(WORKER_IDENTIFIER)?;
+    check_worker_identity(worker.child.id() as i32, &requirement)
+}
+
+fn check_worker_identity(
+    pid: i32,
+    requirement: &enclave_core::codesign::CodeRequirement,
+) -> EnclaveResult<()> {
+    match enclave_core::codesign::verify_process(pid, requirement) {
+        Ok(identity) => {
+            eprintln!("MLX_WORKER_IDENTITY cdhash={}", identity.cdhash);
+            Ok(())
+        }
+        Err(error) => {
+            eprintln!("MLX_WORKER_IDENTITY_REJECTED reason={}", error.reason);
+            fail!(EACCES, "MLX_WORKER_IDENTITY_REJECTED")
+        }
+    }
+}
+
+fn spawn_failed(error: std::io::Error) -> enclave_core::error::EnclaveError {
+    eprintln!(
+        "MLX_WORKER_SPAWN errno={} kind={:?}",
+        error.raw_os_error().unwrap_or(0),
+        error.kind()
+    );
+    err!(EIO, "MLX_WORKER_SPAWN")
+}
+
 /// Start the native worker (depot_MLX_WORKER) in one closed graph mode,
 /// with an empty environment and non-blocking private pipes.
 pub(super) fn spawn_native(mode: &str) -> EnclaveResult<Worker> {
-    let worker = std::env::var_os("depot_MLX_WORKER")
-        .map(PathBuf::from)
-        .ok_or_else(|| err!(ENOSYS, "MLX_RUNTIME_NOT_CONFIGURED"))?;
+    let worker = native_worker().ok_or_else(|| err!(ENOSYS, "MLX_RUNTIME_NOT_CONFIGURED"))?;
     if !worker.is_absolute() || !worker.is_file() {
         fail!(EINVAL, "MLX_RUNTIME_PATH_INVALID");
     }
@@ -258,7 +413,7 @@ pub(super) fn spawn_native(mode: &str) -> EnclaveResult<Worker> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| err!(EIO, "MLX_WORKER_SPAWN"))?;
+        .map_err(spawn_failed)?;
     let input = child.stdin.take().ok_or_else(|| err!(EIO, "MLX_STDIN"))?;
     let output = child.stdout.take().ok_or_else(|| err!(EIO, "MLX_STDOUT"))?;
     let worker = Worker {
@@ -267,6 +422,7 @@ pub(super) fn spawn_native(mode: &str) -> EnclaveResult<Worker> {
         output,
         failed: false,
     };
+    verify_worker(&worker)?;
     nonblocking(worker.input.as_raw_fd())?;
     nonblocking(worker.output.as_raw_fd())?;
     Ok(worker)
@@ -297,7 +453,7 @@ impl MlxLlama {
     /// Start the worker on the authenticated artifact bytes.
     pub fn load(idx: &TensorIndex, bytes: &[u8], attest: &mut OpAttestor) -> EnclaveResult<Self> {
         use super::llama::{LlamaConfig, CONFIG_KEY, TOKENIZER_KEY};
-        if !cfg!(debug_assertions) {
+        if !crate::backends::mlx::ENABLED {
             fail!(EPERM, "MLX_DEVELOPMENT_ONLY");
         }
         if !cfg!(target_os = "macos") {
@@ -417,6 +573,12 @@ const LLADA_REQUEST_DEADLINE: Duration = Duration::from_secs(20);
 /// Mirrors the worker's sequence and logit-row limits.
 const LLADA_MAX_TOKENS: usize = 2048;
 const LLADA_MAX_TAIL: usize = 256;
+/// Warm-up pass at load: prompt and masked-tail lengths. The first forward
+/// pass after load pays for kernel setup and weight paging (about 2.5 s on
+/// the installed fleet), which would otherwise land inside the first
+/// request's signed generation deadline.
+const LLADA_WARM_PROMPT: usize = 8;
+const LLADA_WARM_TAIL: usize = 32;
 
 impl MlxLlada {
     /// Start the worker on the authenticated artifact bytes; `tokenizer_json`
@@ -429,7 +591,7 @@ impl MlxLlada {
         attest: &mut OpAttestor,
     ) -> EnclaveResult<Self> {
         use super::llada::{LladaConfig, CONFIG_KEY, MASK_TOKEN};
-        if !cfg!(debug_assertions) {
+        if !crate::backends::mlx::ENABLED {
             fail!(EPERM, "MLX_DEVELOPMENT_ONLY");
         }
         if !cfg!(target_os = "macos") {
@@ -469,29 +631,31 @@ impl MlxLlada {
         if &ready[..4] != b"MLX2" || vocab != config.vocab {
             fail!(EIO, "MLX_WORKER_READY");
         }
-        Ok(Self {
+        let model = Self {
             worker: Mutex::new(worker),
             tokenizer,
             config,
             end,
-        })
+        };
+        model.warm_up(deadline)?;
+        Ok(model)
     }
-}
 
-impl crate::classes::diffusion::DiffusionTokenModel for MlxLlada {
-    fn tokenizer(&self) -> &crate::tokenizer::Tokenizer {
-        &self.tokenizer
+    /// One discarded forward pass inside the load deadline, so the first
+    /// request starts warm. Its rows are wiped by `rows_until` and never
+    /// leave this function.
+    fn warm_up(&self, deadline: Instant) -> EnclaveResult<()> {
+        let prompt = [self.end; LLADA_WARM_PROMPT];
+        let tail = [None; LLADA_WARM_TAIL];
+        self.rows_until(&prompt, &tail, deadline, &mut |_, _| Ok(()))
     }
-    fn end_token(&self) -> u32 {
-        self.end
-    }
-    /// Rows are received and decoded one at a time (about 0.5 MB each at
-    /// LLaDA's vocabulary), never as a whole block: 32 positions would be
-    /// 16 MB raw plus 16 MB decoded, over UID 701's owned-memory ceiling.
-    fn rows(
+
+    /// Stream one forward pass's rows for the masked tail, under `deadline`.
+    fn rows_until(
         &self,
         prompt: &[u32],
         x: &[Option<u32>],
+        deadline: Instant,
         row: &mut dyn FnMut(usize, &[f32]) -> EnclaveResult<()>,
     ) -> EnclaveResult<()> {
         let n = prompt.len() + x.len();
@@ -505,7 +669,6 @@ impl crate::classes::diffusion::DiffusionTokenModel for MlxLlada {
         if worker.failed {
             fail!(EIO, "MLX_WORKER_REVOKED");
         }
-        let deadline = Instant::now() + LLADA_REQUEST_DEADLINE;
         let (vocab, kept) = (self.config.vocab, self.tokenizer.vocab());
         let result = (|| {
             let mut request = Vec::with_capacity(8 + n * 4);
@@ -537,6 +700,26 @@ impl crate::classes::diffusion::DiffusionTokenModel for MlxLlada {
             let _ = worker.child.kill();
         }
         result
+    }
+}
+
+impl crate::classes::diffusion::DiffusionTokenModel for MlxLlada {
+    fn tokenizer(&self) -> &crate::tokenizer::Tokenizer {
+        &self.tokenizer
+    }
+    fn end_token(&self) -> u32 {
+        self.end
+    }
+    /// Rows are received and decoded one at a time (about 0.5 MB each at
+    /// LLaDA's vocabulary), never as a whole block: 32 positions would be
+    /// 16 MB raw plus 16 MB decoded, over UID 701's owned-memory ceiling.
+    fn rows(
+        &self,
+        prompt: &[u32],
+        x: &[Option<u32>],
+        row: &mut dyn FnMut(usize, &[f32]) -> EnclaveResult<()>,
+    ) -> EnclaveResult<()> {
+        self.rows_until(prompt, x, Instant::now() + LLADA_REQUEST_DEADLINE, row)
     }
 }
 

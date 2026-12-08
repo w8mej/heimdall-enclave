@@ -85,6 +85,30 @@ pub fn custody_kek(
         .map_err(|_| err!(EIO, "NAMESPACE_KDF"))?;
     Ok(SecretKey32::new(*key))
 }
+/// Derive the L2 *access* wrapping key (FS-703 §3.5 Option C) from two
+/// independent Secure Enclave shares. It wraps a second envelope of the same
+/// DEK for model reads under an A2 Touch ID lease with no YubiKey. Its salt
+/// differs from `custody_kek`, so it reveals nothing about the YubiKey-bound
+/// admin envelope used for provisioning, rotation and backup migration.
+pub fn access_kek(
+    sep_primary: &[u8],
+    sep_secondary: &[u8],
+    namespace: &str,
+    wrapping_epoch: u64,
+) -> EnclaveResult<SecretKey32> {
+    if sep_primary.len() != 32 || sep_secondary.len() != 32 || sep_primary == sep_secondary {
+        fail!(EACCES, "NAMESPACE_ACCESS_SHARES");
+    }
+    let mut ikm = Zeroizing::new(Vec::with_capacity(64));
+    ikm.extend_from_slice(sep_primary);
+    ikm.extend_from_slice(sep_secondary);
+    let hk = hkdf::Hkdf::<sha2::Sha256>::new(Some(b"depot-CAS-access-v1"), &ikm);
+    let info = format!("{namespace}\0{wrapping_epoch}");
+    let mut key = Zeroizing::new([0u8; 32]);
+    hk.expand(info.as_bytes(), &mut *key)
+        .map_err(|_| err!(EIO, "NAMESPACE_KDF"))?;
+    Ok(SecretKey32::new(*key))
+}
 /// Wrap one DEK using local dual custody. No private signing material is needed.
 pub fn wrap(
     namespace: &str,
@@ -300,6 +324,32 @@ pub struct CasKeyLease {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn access_kek_is_domain_separated_from_the_admin_kek() {
+        let (a, b) = ([1u8; 32], [2u8; 32]);
+        let access = access_kek(&a, &b, "models", 1).unwrap();
+        let admin = custody_kek(&a, &b, "models", 1).unwrap();
+        assert_ne!(access.expose(), admin.expose());
+        assert_ne!(
+            access.expose(),
+            access_kek(&a, &b, "models", 2).unwrap().expose()
+        );
+        assert_ne!(
+            access.expose(),
+            access_kek(&a, &b, "other", 1).unwrap().expose()
+        );
+        assert!(access_kek(&a, &a, "models", 1)
+            .unwrap_err()
+            .is("NAMESPACE_ACCESS_SHARES"));
+        assert!(access_kek(&a[..31], &b, "models", 1)
+            .unwrap_err()
+            .is("NAMESPACE_ACCESS_SHARES"));
+        // The same DEK wrapped under each KEK opens only under its own.
+        let dek = [9u8; 32];
+        let envelope = wrap("models", 1, 1, &dek, &access).unwrap();
+        assert_eq!(unwrap(&envelope, &access).unwrap().expose(), &dek);
+        assert!(unwrap(&envelope, &admin).is_err());
+    }
     use super::*;
     #[test]
     fn f38_namespace_custody_binding_and_zero_reupload_rotation() {

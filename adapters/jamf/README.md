@@ -5,13 +5,11 @@ This directory contains integration scripts and Extension Attributes (EAs) for d
 ## 1. Parameter Conventions (D-R15)
 
 Jamf Pro reserves the first three script arguments:
-
 - `$1`: Target drive mount point (e.g. `/`)
 - `$2`: Computer name
 - `$3`: Username
 
 Therefore, per **D-R15**, `jamf_deploy_enclave.sh` uses positional parameters starting strictly at `$4`:
-
 - **Parameter 4 (`$4`):** Model Target Slug (default: `llada-8b-instruct`)
 - **Parameter 5 (`$5`):** Deployment Profile Tier (`L1`, `L2`, or `L3`; default: `L3`)
 - **Parameter 6 (`$6`):** Deployment Action (`bootstrap`, `hydrate`, `healthcheck`, or `purge`; default: `bootstrap`)
@@ -19,7 +17,6 @@ Therefore, per **D-R15**, `jamf_deploy_enclave.sh` uses positional parameters st
 ## 2. Jamf Pro Policies
 
 ### Policy A: Zero-Touch Automated Fleet Bootstrap
-
 - **Trigger:** Recurring Check-in, Enrollment Complete
 - **Execution Frequency:** Once per computer
 - **Payloads:**
@@ -32,7 +29,6 @@ Therefore, per **D-R15**, `jamf_deploy_enclave.sh` uses positional parameters st
 - **Maintenance:** Run Recon after execution.
 
 ### Policy B: Self Service Model Weight Hydration
-
 - **Category:** AI & Developer Tools
 - **Self Service Description:** "Synchronize and cryptographically verify local frontier AI weights."
 - **Payloads:**
@@ -45,14 +41,12 @@ Therefore, per **D-R15**, `jamf_deploy_enclave.sh` uses positional parameters st
 ## 3. Extension Attributes (EAs)
 
 ### `EA-Enclave-Status.sh`
-
 - **Data Type:** String
 - **Input Type:** Script
 - **Values:** `healthy`, `unhealthy`, `quarantined`, `NOT_INSTALLED`, `UNKNOWN`
-- Polls `/opt/enterprise/enclave/bin/depot-enclave deploy healthcheck --profile "$ENCLAVE_PROFILE" --json`, with the configuration below.
+- Polls `/opt/enterprise/enclave/bin/mcp-enclave deploy healthcheck --profile "$ENCLAVE_PROFILE" --json`, with the configuration below.
 
 ### `EA-Enclave-Security.sh`
-
 - **Data Type:** String
 - **Input Type:** Script
 - **Values:** `ISOLATED`, `EXPOSED`, `QUARANTINED`, `NOT_INSTALLED`.
@@ -77,7 +71,6 @@ configuration and its inert tests do not establish signed installed acceptance.
 ## 4. Smart Computer Groups
 
 ### Smart Group: `Enclave - Fully Compliant`
-
 - Criteria:
   - `EA-Enclave-Status` is `healthy`
   - AND `EA-Enclave-Security` is `ISOLATED`
@@ -85,13 +78,11 @@ configuration and its inert tests do not establish signed installed acceptance.
   - AND `SIP Status` is `Enabled`
 
 ### Smart Group: `Enclave - Security Remediation Required`
-
 - Criteria:
   - `EA-Enclave-Status` is not `NOT_INSTALLED`
   - AND `EA-Enclave-Security` is `EXPOSED`
-- Action: Automated policy triggers `depot-enclave deploy install --profile L3` to reload anchors.
+- Action: Automated policy triggers `mcp-enclave deploy install --profile L3` to reload anchors.
 
 ## References
-
 1. Jamf: *Jamf Pro Documentation — Scripts in Policies (Positional Parameters $1-$11)*. URL: `https://learn.jamf.com/en-US/bundle/jamf-pro-documentation-current/page/Scripts.html` (Accessed 2026-11-06).
 2. Jamf: *Jamf Pro Documentation — Computer Extension Attributes*. URL: `https://learn.jamf.com/en-US/bundle/jamf-pro-documentation-current/page/Computer_Extension_Attributes.html` (Accessed 2026-11-06).

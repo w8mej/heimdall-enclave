@@ -1205,3 +1205,20 @@ fn f142_final_guard_still_refuses_pii_when_step_probe_sees_no_complete_pattern()
     assert!(dfa.accepts(&padded));
     assert_eq!(enclave_model_runnerd::dfa::unpad(&padded), content);
 }
+
+/// Admission runs the bind's profile checks before any download, so the
+/// standalone check must refuse exactly what a bind refuses.
+#[test]
+fn admission_preflight_refuses_what_the_bind_refuses() {
+    use enclave_model_runnerd::adapter::AdapterControls;
+    let controls = |ms: u32| {
+        let mut p = package(ExecutionClass::DiscreteDiffusion).unwrap();
+        p.manifest["output_caps"]["diffusion_deadline_ms"] = serde_json::json!(ms);
+        let m: ModelManifestV1 = serde_json::from_value(p.manifest).unwrap();
+        AdapterControls::bind(&m).unwrap()
+    };
+    assert!(controls(20_000).admit_on(Profile::L1).is_ok());
+    assert!(controls(20_000).admit_on(Profile::L2).unwrap_err().is("DIFFUSION_DEADLINE_ABOVE_PROFILE"));
+    assert!(controls(10_000).admit_on(Profile::L2).is_ok());
+    assert!(controls(10_000).admit_on(Profile::L3).unwrap_err().is("DIFFUSION_DEADLINE_ABOVE_PROFILE"));
+}

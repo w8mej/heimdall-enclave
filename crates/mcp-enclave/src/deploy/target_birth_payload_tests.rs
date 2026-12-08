@@ -44,7 +44,7 @@ impl Fixture {
             progress,poisoned:false,pending:None,private_load:None};
         state.create_directory(&root,&mut||Vec::new(),&mut Vec::new(),&mut sync).unwrap();state.prepare_seeds(&mut||Vec::new(),&mut sync).unwrap();
         let large=(0..(2*64*1024+37)).map(|i|(i%251)as u8).collect::<Vec<_>>();
-        let mut payloads=BTreeMap::from([(PathBuf::from("bin/depot-enclave"),large),(PathBuf::from("codesign-pins.json"),b"unadmitted fixture pins".to_vec())]);
+        let mut payloads=BTreeMap::from([(PathBuf::from("bin/mcp-enclave"),large),(PathBuf::from("codesign-pins.json"),b"unadmitted fixture pins".to_vec())]);
         let first=target_plan::describe(&state.plan.target,&hex::encode(Sha256::digest(&state.plan.bytes)),&inventory(&state.plan,&payloads)).unwrap();
         for name in first.missing_required_files {payloads.insert(name.into(),b"unadmitted public SOFTWARE bytes".to_vec());}
         let raw=inventory(&state.plan,&payloads);let approved=target_plan::describe(&state.plan.target,
@@ -139,7 +139,7 @@ fn pure_file_directory_aliases_and_combined_node_budget_refuse_before_effects() 
             "nodes"=>{let original=f.state.dirs.values().next().unwrap();let file=original.file.try_clone().unwrap();let stamp=original.stamp.clone();let links=original.links;
                 while f.state.dirs.len()<MAX_NODES {let path=f.anchor.join(format!("synthetic{}",f.state.dirs.len()));f.state.dirs.insert(path,
                     Directory {file:file.try_clone().unwrap(),parent:None,stamp:stamp.clone(),links,private:true});}},
-            "mode"=>{let path=f.state.plan.target.layout.staging_root.join("bin/depot-enclave");f.state.files.get_mut(&path).unwrap().access=libc::O_RDWR;},
+            "mode"=>{let path=f.state.plan.target.layout.staging_root.join("bin/mcp-enclave");f.state.files.get_mut(&path).unwrap().access=libc::O_RDWR;},
             _=>f.state.dirs.get_mut(&f.state.plan.root).unwrap().private=false,
         }
         let before=f.state.progress.attempted.clone();assert!(f.plan().is_err(),"{variant}");assert_eq!(before,f.state.progress.attempted);
@@ -188,7 +188,7 @@ fn foreign_leaf_and_unowned_parent_or_runtime_names_are_never_adopted_or_repaire
 fn guard_or_source_loss_midstream_retains_private_partial_name_and_original_source() {
     let _serial=SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     for variant in ["before-write","guard-midstream","source-midstream"] {
-        let mut f=Fixture::new();let plan=f.plan().unwrap();f.directories(&plan);let copy=plan.copies.iter().find(|c|c.source.ends_with("bin/depot-enclave")).unwrap();
+        let mut f=Fixture::new();let plan=f.plan().unwrap();f.directories(&plan);let copy=plan.copies.iter().find(|c|c.source.ends_with("bin/mcp-enclave")).unwrap();
         let source_inode=f.state.files[&copy.source].stamp.directory.ino;let lost=Cell::new(false);let original=std::fs::read(&copy.source).unwrap();let mut observed=Vec::new();
         let result=f.state.create_file_from_birth_stage(&copy.source,&copy.destination,copy.size,&copy.sha256,copy.mode,&mut|| {
             let length=std::fs::metadata(&copy.destination).ok().map(|m|m.len());
@@ -206,7 +206,7 @@ fn guard_or_source_loss_midstream_retains_private_partial_name_and_original_sour
 fn wrong_digest_and_sync_failure_preserve_source_and_never_claim_complete_payload() {
     let _serial=SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     for variant in ["digest","sync"] {
-        let mut f=Fixture::new();let plan=f.plan().unwrap();f.directories(&plan);let copy=plan.copies.iter().find(|c|c.source.ends_with("bin/depot-enclave")).unwrap();
+        let mut f=Fixture::new();let plan=f.plan().unwrap();f.directories(&plan);let copy=plan.copies.iter().find(|c|c.source.ends_with("bin/mcp-enclave")).unwrap();
         let original=std::fs::read(&copy.source).unwrap();let mut observed=Vec::new();let wrong_digest="00".repeat(32);
         let result=f.state.create_file_from_birth_stage(&copy.source,&copy.destination,copy.size,
             if variant=="digest"{wrong_digest.as_str()}else{copy.sha256.as_str()},copy.mode,&mut||Vec::new(),&mut observed,&mut|file|{

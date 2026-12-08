@@ -844,8 +844,8 @@ mod tests {
     fn caveats(f: &Fx) -> DelegationCaveats {
         DelegationCaveats {
             tools: vec![
-                "depot://postgres/describe_table".into(),
-                "depot://postgres/select_bounded".into(),
+                "mcp://postgres/describe_table".into(),
+                "mcp://postgres/select_bounded".into(),
             ],
             target_namespace: "dev-billing".into(),
             max_row_count: 25,
@@ -859,7 +859,7 @@ mod tests {
 
     fn req() -> RequestFacts {
         RequestFacts {
-            tool: "depot://postgres/select_bounded".into(),
+            tool: "mcp://postgres/select_bounded".into(),
             target_namespace: "dev-billing".into(),
             row_count_bound: 10,
             qif_call_millibits: 1000,
@@ -986,7 +986,7 @@ mod tests {
         let cases: Vec<(&str, Mutator)> = vec![
             (
                 "tool",
-                Box::new(|r| r.tool = "depot://postgres/drop_table".into()),
+                Box::new(|r| r.tool = "mcp://postgres/drop_table".into()),
             ),
             (
                 "ns",

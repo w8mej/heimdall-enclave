@@ -33,9 +33,17 @@ pub struct Layout {
     /// GAP-13: deploy the out-of-process CTAPHID emulator (`_enclavefido`)
     /// and point UID 703 at it instead of the physical key over IOKit HID.
     pub fido_emulator: bool,
+    /// B8.2 fixture only: UID 701 may exec the bundled native MLX worker
+    /// (`<bin>/enclave-mlx-worker`), and read its libraries (`<prefix>/lib`).
+    pub mlx_worker: bool,
     /// Optional complete root-provisioned public native custody authority.
     /// Debug output is hash-only; process arguments contain only its path.
     pub custody_authority: Option<enclave_custody_vaultd::provisioning::CustodyProvisioning>,
+    /// Optional root-provisioned enterprise membership authority directory
+    /// (`issuer.pub`, `policy.json`): custody and CAS pin it to release
+    /// namespace keys at `L2`. CAS proves membership with
+    /// `<state>/cas/enterprise-holder.key`.
+    pub enterprise_authority: Option<String>,
     /// Optional checked protected deployment; no caller-provided path overrides.
     pub deployment: Option<enclave_core::deployment::CheckedDeploymentTarget>,
 }
@@ -51,7 +59,9 @@ impl Default for Layout {
             profile: "L2".into(),
             custody_app: CUSTODY_APP.into(),
             fido_emulator: false,
+            mlx_worker: false,
             custody_authority: None,
+            enterprise_authority: None,
             deployment: None,
         }
     }
@@ -107,7 +117,7 @@ impl Layout {
             sandbox_dir: paths.sandbox_dir.display().to_string(), socket_dir: paths.socket_root.display().to_string(),
             audit_dir: paths.audit_root.display().to_string(), state_dir: paths.state_root.display().to_string(),
             profile: target.profile.to_string(), custody_app: paths.custody_bundle.display().to_string(),
-            fido_emulator: false, custody_authority: Some(authority), deployment: Some(checked) };
+            fido_emulator: false, mlx_worker: false, custody_authority: Some(authority), enterprise_authority: None, deployment: Some(checked) };
         layout.validate()?;
         Ok(layout)
     }
@@ -210,8 +220,13 @@ impl Layout {
     pub fn yubikey_transport(&self) -> String {
         if self.fido_emulator {
             format!("emulated:{}", self.fido_socket())
-        } else {
+        } else if self.deployment.is_some() {
+            // Dedicated targets bind the native selected HID handle.
             "hid".into()
+        } else {
+            // Installed custody (`_piivault`) gets kIOReturnNotPrivileged from
+            // IOKit HID; the console user's intent helper relays the key.
+            format!("relay:{}", self.socket_dir)
         }
     }
     /// The intent socket UID 703 connects to (GAP-14).
@@ -268,7 +283,9 @@ impl Layout {
             profile: self.profile.clone(),
             custody_app: seatbelt_path(&self.custody_app),
             fido_emulator: self.fido_emulator,
+            mlx_worker: self.mlx_worker,
             custody_authority: self.custody_authority.clone(),
+            enterprise_authority: self.enterprise_authority.as_deref().map(seatbelt_path),
             deployment: self.deployment.clone(),
         }
     }

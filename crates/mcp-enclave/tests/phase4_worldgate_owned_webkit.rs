@@ -1,4 +1,4 @@
-//! Candidate for depot-enclave/tests/phase4_worldgate_owned_webkit.rs.
+//! Candidate for mcp-enclave/tests/phase4_worldgate_owned_webkit.rs.
 //! Real owned WebKit + RunnerService Bind/Plan/Observe + CdpSocketActuator.
 //! Test images encode the live DOM counter; they are not captured screenshots.
 //! The one-dimensional reference checkpoint is a deterministic test fixture,

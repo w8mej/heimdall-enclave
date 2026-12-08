@@ -2,7 +2,7 @@
 //! publisher authority is created by this explicitly local fixture.
 use enclave_core::{ipc::PeerCredentials, profile::Profile};
 use enclave_swarm_syncd::service::{CasConfig, CasRequest, CasResponse, CasService};
-use depot_enclave::{ctl::Env, devtuf::DevRepo, deploy::{hydrate::{HydrationJob, run_worker_job_with_env}, EXIT_SUCCESS}};
+use mcp_enclave::{ctl::Env, devtuf::DevRepo, deploy::{hydrate::{HydrationJob, run_worker_job_with_env}, EXIT_SUCCESS}};
 use std::{path::PathBuf, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 
 const TARGET: &str = "large-model.bin";
@@ -58,7 +58,7 @@ fn f13_authenticated_model_larger_than_ipc_frame_hydrates_exact_bytes() {
 #[test]
 fn f13_chunk_admission_then_snapshot_hydration_preserves_exact_bytes() {
     let bytes=payload();let f=Fixture::new(&bytes);
-    let root=depot_enclave::artifact_stream::admit_reader(&f.env,TARGET,&mut std::io::Cursor::new(&bytes)).unwrap();
+    let root=mcp_enclave::artifact_stream::admit_reader(&f.env,TARGET,&mut std::io::Cursor::new(&bytes)).unwrap();
     assert_eq!(root,blake3::hash(&bytes).to_hex().as_str());
     // Require the actual CAS representation: the original loose target is gone.
     std::fs::remove_file(f.base.join("store").join(TARGET)).unwrap();
@@ -88,9 +88,9 @@ fn f13_interrupted_reader_aborts_and_valid_retry_can_publish() {
     }
     let bytes=payload();let f=Fixture::new(&bytes);
     let root=blake3::hash(&bytes).to_hex().to_string();
-    assert!(depot_enclave::artifact_stream::admit_reader(&f.env,TARGET,&mut Broken{input:std::io::Cursor::new(bytes.clone()),left:400_000}).is_err());
+    assert!(mcp_enclave::artifact_stream::admit_reader(&f.env,TARGET,&mut Broken{input:std::io::Cursor::new(bytes.clone()),left:400_000}).is_err());
     assert!(!f.base.join("store/manifests").join(format!("{root}.json")).exists());
-    assert_eq!(depot_enclave::artifact_stream::admit_reader(&f.env,TARGET,&mut std::io::Cursor::new(bytes)).unwrap(),root);
+    assert_eq!(mcp_enclave::artifact_stream::admit_reader(&f.env,TARGET,&mut std::io::Cursor::new(bytes)).unwrap(),root);
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn f13_operator_admission_streams_file_and_dev_signer_before_fixture_bind() {
             assert_eq!(parsed.artifact.blake3,expected);assert_eq!(parsed.artifact.cas_uri,cas_uri);
             Ok(RunnerResponse::Bound {model_id:parsed.model_id,class:ExecutionClass::ArCausal,ece_ppm:None,topology_fingerprint:"fixture-bind-only".into()})
         }),flag).unwrap());
-    let result=depot_enclave::ctl::model_admit(&f.env,ExecutionClass::ArCausal,&depot_enclave::ctl::AdmitInput {
+    let result=mcp_enclave::ctl::model_admit(&f.env,ExecutionClass::ArCausal,&mcp_enclave::ctl::AdmitInput {
         manifest:Some(manifest),weights:Some(weights),corpus:None,target:Some(TARGET.into()) });
     stop.store(true,Ordering::SeqCst);thread.join().unwrap();
     let admitted=result.unwrap();assert!(admitted.cas_uri.contains(&root));

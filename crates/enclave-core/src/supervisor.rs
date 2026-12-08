@@ -48,6 +48,12 @@ pub(crate) use selected_mach_native::CertifiedReceivedTaskAudit;
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) use selected_mach_native::SelectedFaultIoGuard;
 
+#[path = "supervisor/wipe_channels.rs"]
+mod wipe_channels;
+mod session_lock;
+pub use session_lock::{lock_socket_path, LOCK_SOCKET_DIR};
+pub use wipe_channels::{FanoutOutcome, WipeChannels, FANOUT_BOUND};
+
 #[path = "supervisor/readiness.rs"]
 mod readiness;
 pub use readiness::SelectedReadinessClient;
@@ -256,26 +262,32 @@ pub fn serve_with_profile(
     if selected_runtime::handles_selected(dev) {
         return selected_runtime::refuse_selected_start(socket_dir, profile);
     }
-    serve_with_monitor(socket_dir, dev, stop, || crate::power::start_for_profile(profile, crate::power::darwin::PowerMonitor::start))
+    serve_with_monitor(socket_dir, dev, profile, stop, || crate::power::start_for_profile(profile, crate::power::darwin::PowerMonitor::start))
 }
 
 // Shared fixed legacy/selected request semantics; extraction changes no policy.
-fn primary_peer_policy(dev:bool,me:u32,console_user:u32)->crate::ipc::PeerPolicy {
+/// `console_user` is the console user at the time of the check (`None` at the
+/// login window, never root): read per connection, not once at start.
+fn primary_peer_policy(dev:bool,me:u32,console_user:Option<u32>)->crate::ipc::PeerPolicy {
     use crate::{daemon::DaemonId,ipc::PeerPolicy};
     if dev {
         PeerPolicy::allow([me])
     } else {
-        PeerPolicy::allow([])
+        let policy = PeerPolicy::allow([])
             .require(
                 DaemonId::SwarmSync.uid(),
                 crate::codesign::CodeRequirement::daemon(DaemonId::SwarmSync),
             )
-            .require(0, crate::codesign::CodeRequirement::ctl())
-            .require(console_user, crate::codesign::CodeRequirement::intent())
+            .require(0, crate::codesign::CodeRequirement::ctl());
+        match console_user {
+            Some(user) => policy.require(user, crate::codesign::CodeRequirement::intent()),
+            None => policy,
+        }
     }
 }
-fn primary_handler(sock_dir_cl:std::path::PathBuf,dev:bool,me:u32,console_user:u32,
-    tracker_cl:std::sync::Arc<RespawnTracker>,held_status:std::sync::Arc<std::sync::atomic::AtomicBool>)
+fn primary_handler(sock_dir_cl:std::path::PathBuf,dev:bool,me:u32,console_user:std::sync::Arc<session_lock::Console>,
+    tracker_cl:std::sync::Arc<RespawnTracker>,held_status:std::sync::Arc<std::sync::atomic::AtomicBool>,
+    wipes:std::sync::Arc<WipeChannels>)
     ->impl Fn(&crate::ipc::PeerCredentials,SupervisorRequest)->EnclaveResult<SupervisorResponse>+Send+Sync+'static {
     use crate::daemon::DaemonId;
     move |peer: &crate::ipc::PeerCredentials,
@@ -316,15 +328,14 @@ fn primary_handler(sock_dir_cl:std::path::PathBuf,dev:bool,me:u32,console_user:u
                 }))
             }
             SupervisorRequest::SessionLocked => {
-                if peer.uid != console_user && peer.uid != 0 && (!dev || peer.uid != me) {
+                if console_user() != Some(peer.uid) && peer.uid != 0 && (!dev || peer.uid != me) {
                     fail!(
                         EPERM,
                         "PERMISSION_DENIED",
                         "SessionLocked requires console user intent helper identity"
                     );
                 }
-                let receipts =
-                    fanout_wipe(&sock_dir_cl, dev, crate::power::WipeTrigger::SessionLocked);
+                let receipts = wipes.fanout(crate::power::WipeTrigger::SessionLocked).receipts;
                 SupervisorResponse::WipeCompleted(receipts)
             }
             SupervisorRequest::WipeFanout(trigger) => {
@@ -335,7 +346,7 @@ fn primary_handler(sock_dir_cl:std::path::PathBuf,dev:bool,me:u32,console_user:u
                         "WipeFanout requires root CLI peer identity"
                     );
                 }
-                let receipts = fanout_wipe(&sock_dir_cl, dev, trigger);
+                let receipts = wipes.fanout(trigger).receipts;
                 SupervisorResponse::WipeCompleted(receipts)
             }
             SupervisorRequest::ReportFault(f) => {
@@ -363,6 +374,7 @@ fn primary_handler(sock_dir_cl:std::path::PathBuf,dev:bool,me:u32,console_user:u
 fn serve_with_monitor<G>(
     socket_dir: &std::path::Path,
     dev: bool,
+    profile: crate::profile::Profile,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     start_monitor: impl FnOnce() -> EnclaveResult<Option<G>>,
 ) -> EnclaveResult<()> {
@@ -399,25 +411,45 @@ fn serve_with_monitor<G>(
         ipc::SocketAccess::Group { gid: CLIENT_GID }
     };
     let me = crate::ipc::geteuid();
-    let console_user = crate::fsutil::console_uid();
-    let policy = primary_peer_policy(dev, me, console_user);
+    // YKD-14: the console user is read per connection and per request, never
+    // captured at start (a boot-time start sees the login window).
+    let console_user: std::sync::Arc<session_lock::Console> = std::sync::Arc::new(crate::runtime_paths::console_uid);
+    let admit_console = console_user.clone();
+    let authenticate = std::sync::Arc::new(move |peer: &crate::ipc::PeerCredentials| {
+        primary_peer_policy(dev, me, admit_console()).check(peer)
+    });
     let sock_dir_cl = socket_dir.to_path_buf();
     let respawn_tracker = std::sync::Arc::new(RespawnTracker::new());
     let tracker_cl = respawn_tracker.clone();
     let held_available=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let held_status=held_available.clone();
-    let handler = primary_handler(sock_dir_cl, dev, me, console_user, tracker_cl, held_status);
-    let fanout_owner = std::sync::Arc::new((socket_dir.to_path_buf(), dev));
-    let fanout = std::sync::Arc::downgrade(&fanout_owner);
+    // Wipe fan-out option C: held, verified connections; a miss kills the
+    // daemon at L2/L3 (a production supervisor only, never the dev fleet).
+    let killer: Option<Box<wipe_channels::Killer>> = (!dev && profile >= crate::profile::Profile::L2)
+        .then(|| Box::new(wipe_channels::kill_daemon) as Box<wipe_channels::Killer>);
+    let wipes = std::sync::Arc::new(WipeChannels::new(socket_dir, dev, killer));
+    let handler = primary_handler(sock_dir_cl, dev, me, console_user, tracker_cl, held_status, wipes.clone());
+    let fanout = std::sync::Arc::downgrade(&wipes);
     crate::power::registry().register("supervisor_fanout", move |trigger| {
-        let Some(fanout) = fanout.upgrade() else { return Ok(()); };
-        let receipts = fanout_wipe(&fanout.0, fanout.1, trigger);
-        if receipts.len() != 5 || receipts.iter().any(|receipt| !receipt.success) {
+        let Some(wipes) = fanout.upgrade() else { return Ok(()); };
+        if !wipes.fanout(trigger).complete() {
             fail!(EIO, "SUPERVISOR_WIPE_INCOMPLETE");
         }
         Ok(())
     });
     let _power_mon = start_monitor()?;
+    // Held wipe connections are opened (and re-opened after a daemon
+    // restart) off the event path, after the required monitor started.
+    let refresher = std::sync::Arc::downgrade(&wipes);
+    let refresh_stop = stop.clone();
+    std::thread::Builder::new().name("wipe-channels".into()).spawn(move || {
+        while !refresh_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let Some(wipes) = refresher.upgrade() else { return };
+            wipes.refresh();
+            drop(wipes);
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }).map_err(|e| err!(EIO, "WIPE_CHANNELS_START", "{e}"))?;
     // Check-in/initial receive failure propagates before spawning other service
     // workers. Development has no launchd exception service requirement.
     #[cfg(target_os = "macos")]
@@ -437,6 +469,9 @@ fn serve_with_monitor<G>(
     let listener = ipc::bind(&socket_path(socket_dir), access)?;
     let held_policy=held_peer_policy(dev)?;
     let held_listener=ipc::bind(&held_socket_path(socket_dir),access)?;
+    // The console user's screen-lock reports have their own socket; the
+    // primary one stays UID 702 only.
+    session_lock::start(socket_dir, dev, wipes.clone(), stop.clone())?;
     let held_stop=stop.clone();
     std::thread::Builder::new().name("held-revocation-v1".into()).spawn(move || {
         held_available.store(true,std::sync::atomic::Ordering::Release);
@@ -450,9 +485,14 @@ fn serve_with_monitor<G>(
         let fido = std::path::Path::new("/Library/LaunchDaemons/com.enterprise.enclave.fido.plist").exists();
         let base = socket_dir.to_path_buf();
         let stopped = stop.clone();
+        let session_wipes = wipes.clone();
         std::thread::spawn(move || {
+            // YKD-14: a logout or user switch wipes, like a lock.
+            let mut console = session_lock::ConsoleWatch::new(crate::runtime_paths::console_uid());
             while !stopped.load(std::sync::atomic::Ordering::Relaxed) {
-                if let Err(e) = crate::runtime_paths::prepare(&base, crate::runtime_paths::console_uid(), fido) {
+                let now = crate::runtime_paths::console_uid();
+                console.observe(now, &session_wipes);
+                if let Err(e) = crate::runtime_paths::prepare(&base, now, fido) {
                     eprintln!("runtime directory maintenance failed: {e}");
                 }
                 std::thread::sleep(Duration::from_secs(1));
@@ -461,9 +501,11 @@ fn serve_with_monitor<G>(
     }
     #[cfg(target_os = "macos")]
     let _pf_watcher = start_pf_watcher(stop.clone(), dev);
-    ipc::serve::<SupervisorRequest, SupervisorResponse, _>(
+    ipc::serve_with_authenticator::<SupervisorRequest, SupervisorResponse, _, _>(
         listener,
-        policy,
+        authenticate,
+        ipc::ServeLimits::default(),
+        std::sync::Arc::new(ipc::ServeStats::default()),
         std::sync::Arc::new(handler),
         stop,
     )
@@ -1367,213 +1409,47 @@ pub fn hold_down_daemon(uid: u32, duration: Duration) {
     }
 }
 
-/// Fan out a wipe request to all 5 daemons over local sockets.
+/// Name a fan-out target that did not acknowledge its wipe, and why. The
+/// hook's aggregate SUPERVISOR_WIPE_INCOMPLETE says only that one failed.
+fn report_fanout_target(uid: u32, trigger: crate::power::WipeTrigger, result: &EnclaveResult<()>) {
+    if let Err(error) = result {
+        eprintln!("WIPE_FANOUT_TARGET_FAILED uid={uid} trigger={trigger} error={error}");
+    }
+}
+
+/// Fan out a wipe request to all 5 daemons over fresh, verified connections
+/// (the explicit, unbounded path; power events use [`WipeChannels`]).
 pub fn fanout_wipe(
     socket_dir: &std::path::Path,
     dev: bool,
     trigger: crate::power::WipeTrigger,
 ) -> Vec<crate::power::WipeReceipt> {
-    use crate::daemon::DaemonId;
-    use crate::power::{continuous_time_ns, WipeReceipt, WipeTrigger};
-    let mut receipts = Vec::new();
-
-    // 1. ModelRunner (701) -> RunnerRequest::Zeroize
-    #[derive(Serialize)]
-    enum RunnerZeroizeReq {
-        Zeroize(RunnerZeroizeTrigger),
-    }
-    #[derive(Serialize)]
-    #[allow(dead_code)]
-    enum RunnerZeroizeTrigger {
-        TaskExit,
-        SystemWillSleep,
-        ScreenLocked,
-        YubiKeyRemoved,
-        TaintExit,
-    }
-    let runner_trigger = match trigger {
-        WipeTrigger::SystemSleep => RunnerZeroizeTrigger::SystemWillSleep,
-        WipeTrigger::SessionLocked => RunnerZeroizeTrigger::ScreenLocked,
-        WipeTrigger::AuthenticatorYank => RunnerZeroizeTrigger::YubiKeyRemoved,
-        WipeTrigger::ThunderboltHotPlugLocked => RunnerZeroizeTrigger::ScreenLocked,
-    };
-    let t_start = continuous_time_ns();
-    let runner_sock = socket_dir
-        .join(DaemonId::ModelRunner.dir_name())
-        .join(format!("{}.sock", DaemonId::ModelRunner.dir_name()));
-    let runner_res = (|| -> EnclaveResult<()> {
-        let mut c = if dev {
-            crate::ipc::Client::connect(&runner_sock, crate::ipc::geteuid())?
-        } else {
-            crate::ipc::Client::connect_verified(
-                &runner_sock,
-                DaemonId::ModelRunner.uid(),
-                Some(&crate::codesign::CodeRequirement::daemon(
-                    DaemonId::ModelRunner,
-                )),
-            )?
-        };
-        let _resp: serde_json::Value = c.call(&RunnerZeroizeReq::Zeroize(runner_trigger))?;
-        Ok(())
-    })();
-    let t_end = continuous_time_ns();
-    receipts.push(WipeReceipt {
-        daemon_uid: Some(DaemonId::ModelRunner.uid()),
-        trigger,
-        t_start_ns: t_start,
-        t_end_ns: t_end,
-        duration_ns: t_end.saturating_sub(t_start),
-        cpu_us: 0,
-        success: runner_res.is_ok(),
-    });
-
-    // 2. CustodyVault (703) -> VaultRequest::Tamper
-    #[derive(Serialize)]
-    enum CustodyTamperReq {
-        Tamper(CustodyTamperEvent),
-    }
-    #[derive(Serialize)]
-    #[allow(dead_code)]
-    enum CustodyTamperEvent {
-        UsbYank { docked: bool },
-        ScreenLock,
-        LidSleep,
-        KeepaliveFailure,
-    }
-    let custody_ev = match trigger {
-        WipeTrigger::SystemSleep => CustodyTamperEvent::LidSleep,
-        WipeTrigger::SessionLocked => CustodyTamperEvent::ScreenLock,
-        WipeTrigger::AuthenticatorYank => CustodyTamperEvent::UsbYank { docked: false },
-        WipeTrigger::ThunderboltHotPlugLocked => CustodyTamperEvent::ScreenLock,
-    };
-    let t_start = continuous_time_ns();
-    let custody_sock = socket_dir
-        .join(DaemonId::CustodyVault.dir_name())
-        .join(format!("{}.sock", DaemonId::CustodyVault.dir_name()));
-    let custody_res = (|| -> EnclaveResult<()> {
-        let mut c = if dev {
-            crate::ipc::Client::connect(&custody_sock, crate::ipc::geteuid())?
-        } else {
-            crate::ipc::Client::connect_verified(
-                &custody_sock,
-                DaemonId::CustodyVault.uid(),
-                Some(&crate::codesign::CodeRequirement::daemon(
-                    DaemonId::CustodyVault,
-                )),
-            )?
-        };
-        let _resp: serde_json::Value = c.call(&CustodyTamperReq::Tamper(custody_ev))?;
-        Ok(())
-    })();
-    let t_end = continuous_time_ns();
-    receipts.push(WipeReceipt {
-        daemon_uid: Some(DaemonId::CustodyVault.uid()),
-        trigger,
-        t_start_ns: t_start,
-        t_end_ns: t_end,
-        duration_ns: t_end.saturating_sub(t_start),
-        cpu_us: 0,
-        success: custody_res.is_ok(),
-    });
-
-    // 3. AgentRuntime (704) -> IfcRequest::Wipe
-    #[derive(Serialize)]
-    enum UnitWipeReq {
-        Wipe,
-    }
-    let t_start = continuous_time_ns();
-    let ifc_sock = socket_dir
-        .join(DaemonId::AgentRuntime.dir_name())
-        .join(format!("{}.sock", DaemonId::AgentRuntime.dir_name()));
-    let ifc_res = (|| -> EnclaveResult<()> {
-        let mut c = if dev {
-            crate::ipc::Client::connect(&ifc_sock, crate::ipc::geteuid())?
-        } else {
-            crate::ipc::Client::connect_verified(
-                &ifc_sock,
-                DaemonId::AgentRuntime.uid(),
-                Some(&crate::codesign::CodeRequirement::daemon(
-                    DaemonId::AgentRuntime,
-                )),
-            )?
-        };
-        let _resp: serde_json::Value = c.call(&UnitWipeReq::Wipe)?;
-        Ok(())
-    })();
-    let t_end = continuous_time_ns();
-    receipts.push(WipeReceipt {
-        daemon_uid: Some(DaemonId::AgentRuntime.uid()),
-        trigger,
-        t_start_ns: t_start,
-        t_end_ns: t_end,
-        duration_ns: t_end.saturating_sub(t_start),
-        cpu_us: 0,
-        success: ifc_res.is_ok(),
-    });
-
-    // 4. ZkAuditor (705) -> ZkRequest::Wipe
-    let t_start = continuous_time_ns();
-    let zk_sock = socket_dir
-        .join(DaemonId::ZkAuditor.dir_name())
-        .join(format!("{}.sock", DaemonId::ZkAuditor.dir_name()));
-    let zk_res = (|| -> EnclaveResult<()> {
-        let mut c = if dev {
-            crate::ipc::Client::connect(&zk_sock, crate::ipc::geteuid())?
-        } else {
-            crate::ipc::Client::connect_verified(
-                &zk_sock,
-                DaemonId::ZkAuditor.uid(),
-                Some(&crate::codesign::CodeRequirement::daemon(
-                    DaemonId::ZkAuditor,
-                )),
-            )?
-        };
-        let _resp: serde_json::Value = c.call(&UnitWipeReq::Wipe)?;
-        Ok(())
-    })();
-    let t_end = continuous_time_ns();
-    receipts.push(WipeReceipt {
-        daemon_uid: Some(DaemonId::ZkAuditor.uid()),
-        trigger,
-        t_start_ns: t_start,
-        t_end_ns: t_end,
-        duration_ns: t_end.saturating_sub(t_start),
-        cpu_us: 0,
-        success: zk_res.is_ok(),
-    });
-
-    // 5. SwarmSync (702) -> CasRequest::Wipe
-    let t_start = continuous_time_ns();
-    let cas_sock = socket_dir
-        .join(DaemonId::SwarmSync.dir_name())
-        .join(format!("{}.sock", DaemonId::SwarmSync.dir_name()));
-    let cas_res = (|| -> EnclaveResult<()> {
-        let mut c = if dev {
-            crate::ipc::Client::connect(&cas_sock, crate::ipc::geteuid())?
-        } else {
-            crate::ipc::Client::connect_verified(
-                &cas_sock,
-                DaemonId::SwarmSync.uid(),
-                Some(&crate::codesign::CodeRequirement::daemon(
-                    DaemonId::SwarmSync,
-                )),
-            )?
-        };
-        let _resp: serde_json::Value = c.call(&UnitWipeReq::Wipe)?;
-        Ok(())
-    })();
-    let t_end = continuous_time_ns();
-    receipts.push(WipeReceipt {
-        daemon_uid: Some(DaemonId::SwarmSync.uid()),
-        trigger,
-        t_start_ns: t_start,
-        t_end_ns: t_end,
-        duration_ns: t_end.saturating_sub(t_start),
-        cpu_us: 0,
-        success: cas_res.is_ok(),
-    });
-
-    receipts
+    use crate::power::{continuous_time_ns, WipeReceipt};
+    wipe_channels::TARGETS
+        .iter()
+        .map(|&id| {
+            // The receipt times the wipe exchange itself (request to
+            // acknowledgement), not the connect and its code-signature check.
+            let mut t_start = continuous_time_ns();
+            let result = wipe_channels::wipe_request(id, trigger).and_then(|request| {
+                let mut client = wipe_channels::connect(socket_dir, dev, id, crate::ipc::IO_TIMEOUT)?;
+                t_start = continuous_time_ns();
+                wipe_channels::exchange(&mut client, &request, std::time::Instant::now() + crate::ipc::IO_TIMEOUT)
+            });
+            let t_end = continuous_time_ns();
+            report_fanout_target(id.uid(), trigger, &result);
+            WipeReceipt {
+                daemon_uid: Some(id.uid()),
+                trigger,
+                t_start_ns: t_start,
+                t_end_ns: t_end,
+                duration_ns: t_end.saturating_sub(t_start),
+                cpu_us: 0,
+                success: result.is_ok(),
+                killed: false,
+            }
+        })
+        .collect()
 }
 
 /// Notify the supervisor that the Aqua GUI session was locked.
@@ -1618,7 +1494,7 @@ pub fn request_wipe_fanout(
 }
 
 /// UID 702's client: connect — verifying that the server is root running
-/// the signed `depot-enclave` binary (GAP-02; the dev UID in development) —
+/// the signed `mcp-enclave` binary (GAP-02; the dev UID in development) —
 /// and request enforcement.
 pub fn request_enforcement(
     socket: &std::path::Path,
@@ -1644,6 +1520,26 @@ pub fn request_enforcement(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// YKD-14: the primary policy reads the console user per connection.
+    /// Root keeps its CLI requirement in every case; at the login window no
+    /// console entry exists (a boot-time start once captured root as the
+    /// console user and replaced root's requirement with the helper's).
+    #[test]
+    fn the_primary_policy_follows_the_console_user_and_never_rebinds_root() {
+        let ctl = crate::codesign::CodeRequirement::ctl();
+        let intent = crate::codesign::CodeRequirement::intent();
+        let login_window = primary_peer_policy(false, 0, None);
+        assert_eq!(login_window.allowed_uids.iter().copied().collect::<Vec<_>>(), [0, 702]);
+        assert_eq!(login_window.code.get(&0), Some(&ctl));
+        let first = primary_peer_policy(false, 0, Some(501));
+        assert_eq!(first.code.get(&501), Some(&intent));
+        assert_eq!(first.code.get(&0), Some(&ctl));
+        let switched = primary_peer_policy(false, 0, Some(502));
+        assert!(!switched.allowed_uids.contains(&501), "the previous console user is not admitted");
+        assert_eq!(switched.code.get(&502), Some(&intent));
+    }
+
 
     #[test]
     fn deployment_canonical_cas_layout_preserves_default_and_varied_depth() {
@@ -1821,7 +1717,7 @@ mod tests {
         // Short path: UNIX socket paths are limited to ~104 bytes on macOS,
         // whose per-user temp directory alone is ~50.
         let mesh =
-            std::path::PathBuf::from(format!("/tmp/depotsup-{:x}", crate::rng::u64() & 0xffff_ffff));
+            std::path::PathBuf::from(format!("/tmp/mcpsup-{:x}", crate::rng::u64() & 0xffff_ffff));
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (m, st) = (mesh.clone(), stop.clone());
         let server = std::thread::spawn(move || serve(&m, true, st));
@@ -1901,7 +1797,7 @@ mod tests {
         std::fs::create_dir(&tmp).unwrap();
         for profile in [crate::profile::Profile::L2, crate::profile::Profile::L3] {
             let path = tmp.join(profile.to_string());
-            let error = serve_with_monitor::<()>(&path, true, Arc::new(AtomicBool::new(false)), || {
+            let error = serve_with_monitor::<()>(&path, true, profile, Arc::new(AtomicBool::new(false)), || {
                 crate::power::start_for_profile(profile, || Err(err!(EIO, "FIXTURE_MONITOR_REQUIRED")))
             }).unwrap_err();
             assert!(error.is("FIXTURE_MONITOR_REQUIRED"));
@@ -1913,7 +1809,7 @@ mod tests {
         let dropped = Arc::new(AtomicUsize::new(0));
         let path = tmp.join("ordinary-file");
         std::fs::write(&path, b"not a socket directory").unwrap();
-        assert!(serve_with_monitor(&path, true, Arc::new(AtomicBool::new(false)), || Ok(Some(Guard(dropped.clone())))).is_err());
+        assert!(serve_with_monitor(&path, true, crate::profile::Profile::L1, Arc::new(AtomicBool::new(false)), || Ok(Some(Guard(dropped.clone())))).is_err());
         assert_eq!(dropped.load(Ordering::SeqCst), 1);
         std::fs::remove_dir_all(tmp).unwrap();
     }

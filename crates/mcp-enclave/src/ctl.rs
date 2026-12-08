@@ -383,13 +383,16 @@ pub struct DevSession {
     /// Touch ID helper started for real custody (Track C), if any.
     #[serde(default)]
     pub intent_helper_pid: Option<u32>,
+    /// The L2 dev seed (`dev_seed`), if this fleet runs at L2.
+    #[serde(default)]
+    pub dev_seed_pid: Option<u32>,
 }
 
 /// Track C development option: run UID 703 on the real Secure Enclave and
 /// Touch ID helper instead of simulated custody hardware. Dev fleet only.
-pub const REAL_CUSTODY_ENV: &str = "depot_ENCLAVE_REAL_CUSTODY";
+pub const REAL_CUSTODY_ENV: &str = "MCP_ENCLAVE_REAL_CUSTODY";
 /// Absolute path of the dev-signed `enclave-intent` helper (real custody).
-pub const INTENT_HELPER_ENV: &str = "depot_ENCLAVE_INTENT_HELPER";
+pub const INTENT_HELPER_ENV: &str = "MCP_ENCLAVE_INTENT_HELPER";
 
 /// Whether this dev fleet runs custody on real hardware.
 pub fn real_custody() -> bool {
@@ -414,6 +417,20 @@ fn start_intent_helper(env: &Env) -> EnclaveResult<u32> {
     let child = Command::new(helper).arg("--socket").arg(dir.join("intent.sock"))
         .stdin(Stdio::null()).stdout(log.try_clone().map_err(|e| err!(EIO, "LOG_OPEN", "{e}"))?).stderr(log)
         .spawn().map_err(|e| err!(EIO, "SPAWN", "enclave-intent: {e}"))?;
+    let pid = child.id();
+    // Re-parented when the CLI exits, like the daemons.
+    std::mem::forget(child);
+    Ok(pid)
+}
+
+/// Start the L2 dev seed (`__dev-seed`), logging to `dev-seed.log`.
+fn start_dev_seed(env: &Env) -> EnclaveResult<u32> {
+    let me = std::env::current_exe().map_err(|e| err!(EIO, "CURRENT_EXE", "{e}"))?;
+    let log = std::fs::OpenOptions::new().create(true).append(true)
+        .open(env.audit_dir.join("dev-seed.log")).map_err(|e| err!(EIO, "LOG_OPEN", "{e}"))?;
+    let child = Command::new(me).arg("__dev-seed").arg(&env.state_dir)
+        .stdin(Stdio::null()).stdout(log.try_clone().map_err(|e| err!(EIO, "LOG_OPEN", "{e}"))?).stderr(log)
+        .spawn().map_err(|e| err!(EIO, "SPAWN", "dev seed: {e}"))?;
     let pid = child.id();
     // Re-parented when the CLI exits, like the daemons.
     std::mem::forget(child);
@@ -457,7 +474,7 @@ fn daemon_command(d: DaemonId) -> EnclaveResult<Command> {
             if !sib.is_file() { fail!(EINVAL, "REAL_CUSTODY_BINARY_MISSING", "{}", sib.display()); }
             return Ok(Command::new(sib));
         }
-        if sib.is_file() && std::env::var_os("depot_ENCLAVE_EMBEDDED_DAEMONS").is_none() {
+        if sib.is_file() && std::env::var_os("MCP_ENCLAVE_EMBEDDED_DAEMONS").is_none() {
             return Ok(Command::new(sib));
         }
     }
@@ -484,6 +501,15 @@ pub fn dev_args(env: &Env, d: DaemonId) -> Vec<String> {
     // Track C: custody alone may run on the real SEP/Touch ID in the dev fleet.
     if d == DaemonId::CustodyVault && real_custody() {
         a.extend(crate::dev_envelope::custody_args(&env.state_dir));
+        if env.profile >= Profile::L2 {
+            a.extend(crate::dev_asset::custody_args(&env.state_dir));
+            // B5: the dev OIDC authority, once its root-owned session record
+            // is installed. Custody admits it only through that record, the
+            // TUF authority target and the broker's code pin.
+            if std::path::Path::new(crate::dev_oidc::IDENTITY_PATH).exists() {
+                a.extend(["--oidc-broker-config".into(), crate::dev_oidc::IDENTITY_PATH.into()]);
+            }
+        }
     } else {
         a.push("--simulated-hardware".into());
     }
@@ -495,6 +521,11 @@ pub fn dev_args(env: &Env, d: DaemonId) -> Vec<String> {
                 .to_string(),
         ]),
         DaemonId::SwarmSync => {
+            // L2 namespace keys are released only against enterprise
+            // membership; the dev fleet proves it with its own authority.
+            if env.profile >= Profile::L2 {
+                a.extend(crate::dev_enterprise::cas_args(&env.state_dir));
+            }
             a.extend([
                 "--store-dir".into(),
                 format!("{st}/cas"),
@@ -508,6 +539,9 @@ pub fn dev_args(env: &Env, d: DaemonId) -> Vec<String> {
             }
         }
         DaemonId::CustodyVault => {
+            if env.profile >= Profile::L2 {
+                a.extend(crate::dev_enterprise::custody_args(&env.state_dir));
+            }
             if let Ok(k) = std::fs::read_to_string(env.state_dir.join("ifc-policy.pub")) {
                 a.extend(["--grant-key-hex".into(), k.trim().to_owned()]);
             }
@@ -631,8 +665,28 @@ pub fn prepare_dev_state_at(env: &Env, input_root: &Path) -> EnclaveResult<()> {
             None,
         )?;
     }
+    let mds_target = env.state_dir.join("tuf/repo").join(enclave_core::custody_metadata::FIDO_MDS_TARGET);
+    if !mds_target.exists() {
+        tuf_publish_fido_mds(&env.state_dir.join("tuf/keys.json"), &env.state_dir.join("tuf/repo"), input_root)?;
+    }
+    if env.profile == Profile::L2 {
+        // L2 models arrive only by authenticated download (B7).
+        crate::dev_seed::ensure(&env.state_dir)?;
+        crate::dev_enterprise::ensure(&env.state_dir, enclave_crypto::time::now_unix())?;
+        // Republish when the seed set or identities changed (dev_seed::ensure).
+        let config = env.state_dir.join("tuf/repo").join(enclave_swarm_syncd::transport::registry::DISTRIBUTION_CONFIG_TARGET);
+        let current = serde_json::to_vec(&crate::dev_seed::distribution_config(&env.state_dir)?)
+            .map_err(|e| err!(EIO, "DISTRIBUTION_CONFIG_ENCODE", "{e}"))?;
+        if std::fs::read(&config).ok().as_deref() != Some(current.as_slice()) {
+            tuf_publish_distribution_config(&env.state_dir)?;
+        }
+    }
     if real_custody() {
         crate::dev_envelope::ensure_published(&env.state_dir, env.profile)?;
+        if env.profile >= Profile::L2 {
+            crate::dev_asset::ensure_keys(&env.state_dir)?;
+            crate::dev_oidc::ensure_published(&env.state_dir)?;
+        }
     }
     let cas_dir = env.state_dir.join("cas");
     let repo_dir = env.state_dir.join("tuf/repo");
@@ -641,6 +695,9 @@ pub fn prepare_dev_state_at(env: &Env, input_root: &Path) -> EnclaveResult<()> {
         enclave_core::host_config::CALIBRATION_CORPUS_TARGET,
         enclave_agent_runtime::cedar_engine::CEDAR_BUNDLE_TARGET,
         enclave_crypto::hpke_envelope::ENVELOPE_POLICY_TARGET,
+        enclave_core::custody_metadata::FIDO_MDS_TARGET,
+        enclave_swarm_syncd::transport::registry::DISTRIBUTION_CONFIG_TARGET,
+        "custody-oidc-authority-v1.json",
     ] {
         let src = repo_dir.join(target);
         if src.exists() {
@@ -683,6 +740,11 @@ fn start_dev(env: &Env, launched: &mut Vec<u32>) -> EnclaveResult<Vec<DaemonStat
         let pid = start_intent_helper(env)?;
         launched.push(pid);
         sess.intent_helper_pid = Some(pid);
+    }
+    if env.profile == Profile::L2 && !sess.dev_seed_pid.is_some_and(alive) {
+        let pid = start_dev_seed(env)?;
+        launched.push(pid);
+        sess.dev_seed_pid = Some(pid);
     }
     let mut out = Vec::new();
     for d in START_ORDER {
@@ -816,7 +878,7 @@ fn launchctl(verb: &str) -> EnclaveResult<Vec<DaemonStatus>> {
                     fail!(
                         EIO,
                         "PLIST_NOT_INSTALLED",
-                        "{plist}: run `depot-enclave launchd render --out /Library/LaunchDaemons`"
+                        "{plist}: run `mcp-enclave launchd render --out /Library/LaunchDaemons`"
                     );
                 }
                 Command::new("/bin/launchctl")
@@ -882,8 +944,8 @@ pub fn stop(env: &Env) -> EnclaveResult<usize> {
         }
         stopped += 1;
     }
-    if let Some(pid) = sess.intent_helper_pid.filter(|pid| alive(*pid)) {
-        // SAFETY: plain kill(2) on the helper PID this fleet started.
+    for pid in [sess.intent_helper_pid, sess.dev_seed_pid].into_iter().flatten().filter(|pid| alive(*pid)) {
+        // SAFETY: plain kill(2) on a helper PID this fleet started.
         unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
     }
     let _ = std::fs::remove_file(session_path(env));
@@ -1254,7 +1316,7 @@ pub fn tuf_generate_host_config_at(
         }
         Ok(hex::encode(blake3::hash(&bytes).as_bytes()))
     };
-    let depot_digest = digest("schemas/enclave.lock.toml")?;
+    let mcp_digest = digest("schemas/enclave.lock.toml")?;
     let corpus_digest = digest("assets/calibration.corpus")?;
     let mds_digest = digest("packaging/fido-mds/yubico.json")?;
 
@@ -1264,9 +1326,11 @@ pub fn tuf_generate_host_config_at(
         ohttp_key_config: None,
         calibration_corpus_digest: corpus_digest,
         vk_digest: vk,
-        depot_lock_digest: depot_digest,
+        mcp_lock_digest: mcp_digest,
         fido_mds_allowlist_digest: mds_digest,
         codesign_pins: None,
+        l2_namespace_access: Default::default(),
+    
     };
     cfg.validate()?;
     Ok(cfg)
@@ -1325,6 +1389,36 @@ pub fn tuf_publish_host_config_at(
         &bytes,
     ).map_err(|e| err!(EIO,"HOST_CONFIG_WRITE","{e}"))?;
     Ok((cfg, repo.version()))
+}
+
+/// Publish the FIDO metadata allowlist custody verifies authenticators
+/// against (`fido-mds-allowlist.json`): the same pinned bytes an installed
+/// deployment ships, whose digest the host config already carries. Custody
+/// fetches it through CAS; at `L2` its age bounds A3/A4 (YKD-07).
+pub fn tuf_publish_fido_mds(keys_file: &Path, repo_dir: &Path, input_root: &Path) -> EnclaveResult<u64> {
+    use enclave_core::custody_metadata::{FIDO_MDS_TARGET, MAX_MDS_BYTES};
+    let bytes = std::fs::read(input_root.join("packaging/fido-mds/yubico.json"))
+        .map_err(|e| err!(EIO, "FIDO_MDS_INPUT_REQUIRED", "{e}"))?;
+    if bytes.is_empty() || bytes.len() > MAX_MDS_BYTES {
+        fail!(E2BIG, "FIDO_MDS_SIZE");
+    }
+    let mut repo = DevRepo::open_with_keys(keys_file, repo_dir)?;
+    // No model-descriptor keys: CAS refuses custody metadata that carries them.
+    repo.add_target(FIDO_MDS_TARGET, &bytes, serde_json::json!({"media_type": "application/json"}))?;
+    enclave_core::fsutil::write_private(&repo_dir.join(FIDO_MDS_TARGET), &bytes)?;
+    Ok(repo.version())
+}
+
+/// Sign the dev seed's L2 route as the distribution config target.
+fn tuf_publish_distribution_config(state_dir: &Path) -> EnclaveResult<u64> {
+    use enclave_swarm_syncd::transport::registry::DISTRIBUTION_CONFIG_TARGET;
+    let bytes = serde_json::to_vec(&crate::dev_seed::distribution_config(state_dir)?)
+        .map_err(|e| err!(EIO, "DISTRIBUTION_CONFIG_ENCODE", "{e}"))?;
+    let repo_dir = state_dir.join("tuf/repo");
+    let mut repo = DevRepo::open_with_keys(&state_dir.join("tuf/keys.json"), &repo_dir)?;
+    repo.add_target(DISTRIBUTION_CONFIG_TARGET, &bytes, json!({}))?;
+    enclave_core::fsutil::write_private(&repo_dir.join(DISTRIBUTION_CONFIG_TARGET), &bytes)?;
+    Ok(repo.version())
 }
 
 /// Generate, sign and publish the Cedar policy bundle (GAP-32).
@@ -1467,20 +1561,28 @@ pub fn model_admit(env: &Env, class: ExecutionClass, inp: &AdmitInput) -> Enclav
     impl std::io::Seek for Weights {
         fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> {match self {Self::File(f)=>std::io::Seek::seek(f,p),Self::Reference(c)=>std::io::Seek::seek(c,p)}}
     }
-    let (manifest, mut weights, corpus) = match (&inp.manifest, &inp.weights) {
+    let (manifest, weights, corpus) = match (&inp.manifest, &inp.weights) {
         (Some(m), Some(w)) => {
             use std::os::unix::fs::OpenOptionsExt;
             let file=std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK|libc::O_CLOEXEC)
                 .open(w).map_err(|e|err!(EIO,"WEIGHTS_OPEN","{e}"))?;
             let meta=file.metadata().map_err(|e|err!(EIO,"WEIGHTS_STAT","{e}"))?;
             if !meta.is_file() || meta.len()>crate::artifact_stream::MAX_MODEL_BYTES {fail!(EACCES,"WEIGHTS_TYPE_OR_SIZE");}
-            (rd(m)?,Weights::File(file),inp.corpus.as_deref().map(rd).transpose()?)
+            let mut file=file;
+            // Before any upload or publication: a backend this runner build cannot load.
+            crate::fixture_models::require_runnable(&mut file)?;
+            (rd(m)?,Some(Weights::File(file)),inp.corpus.as_deref().map(rd).transpose()?)
         },
+        // B8.2: an installed L2 host never takes guarded weights from a file.
+        // The publisher signed the finalized manifest and an encrypted
+        // target; CAS downloads it from the seeds named by the signed
+        // distribution config.
+        (Some(m), None) if !env.dev && env.profile == Profile::L2 => (rd(m)?, None, inp.corpus.as_deref().map(rd).transpose()?),
         (None,None) if env.dev => {
             let p=enclave_model_runnerd::zoo::package(class)?;
-            (p.manifest_bytes(),Weights::Reference(std::io::Cursor::new(p.weights)),p.corpus)
+            (p.manifest_bytes(),Some(Weights::Reference(std::io::Cursor::new(p.weights))),p.corpus)
         },
-        _=>fail!(EINVAL,"ADMIT_ARGS","--manifest and --weights are required outside --dev"),
+        _=>fail!(EINVAL,"ADMIT_ARGS","--manifest and --weights are required outside --dev (an installed L2 host takes --manifest alone)"),
     };
     let parsed = ModelManifestV1::from_json(&manifest)?;
     let manifest_target = enclave_model_runnerd::service::model_manifest_target(&parsed.model_id)?;
@@ -1493,34 +1595,42 @@ pub fn model_admit(env: &Env, class: ExecutionClass, inp: &AdmitInput) -> Enclav
             parsed.execution_class.name()
         );
     }
+    // Fail before publishing or downloading anything: the runner would refuse
+    // this manifest at bind, after a download that can take hours.
+    parsed.validate()?;
+    enclave_model_runnerd::adapter::AdapterControls::bind(&parsed)?.admit_on(env.profile)?;
     let target = inp
         .target
         .clone()
         .unwrap_or_else(|| format!("{}.safetensors", parsed.model_id));
+    let Some(mut weights) = weights else {
+        let cas_uri = parsed.artifact.cas_uri.clone();
+        hydrate(env, &cas_uri)?;
+        let (manifest, cas_uri) = admission_manifest(false, manifest, &parsed.artifact.blake3, &target)?;
+        return bind(env, manifest, cas_uri, corpus);
+    };
     if env.dev {
         // Publish into the dev TUF repository, then sync UID 702.
         let mut repo = DevRepo::open(&env.state_dir.join("tuf"))?;
-        let min = parsed
-            .security_controls
-            .as_ref()
-            .and_then(|c| c.min_swarm_profile.clone())
-            .unwrap_or_else(|| "L1".into());
-        // The development classification follows the manifest's own minimum
-        // profile, so an L1 model is admissible on an L1 host. Anything that
-        // does not name a known profile stays at the restrictive default.
-        let classification = match min.as_str() {
-            "L1" => "public_l1",
-            "L3" => "restricted_l3",
-            _ => "internal_l2",
-        };
-        repo.add_target_reader(
-            &target,
-            &mut weights,
-            json!({"classification": classification, "min_profile": min, "license_policy": {"spdx_id": parsed.license_policy.spdx_id, "allow_p2p_seeding": parsed.license_policy.allow_p2p_seeding}, "lazy_fuse_t": false, "companion_safety_layers": []}),
-        )?;
+        let mut custom = target_custom(&parsed);
+        if env.profile == Profile::L2 {
+            // B7: an L2 host never admits a guarded model from a file; publish
+            // it to the dev seed as namespace-keyed ciphertext instead.
+            let (length, hashes) = crate::devtuf::hash_reader(&mut weights)?;
+            let (dek, wrapped) = dev_namespace_key(env)?;
+            custom["jurisdiction_shard"] = json!(crate::dev_seed::SHARD);
+            custom["encrypted_transport"] = crate::dev_seed::publish(&env.state_dir, &mut weights, length, &hashes["blake3"], &dek, &wrapped)?;
+            repo.add_target_file(&target, enclave_crypto::tuf::TargetFile { length, hashes, custom: Some(custom) })?;
+        } else {
+            repo.add_target_reader(&target, &mut weights, custom)?;
+        }
         tuf_refresh(env, &repo.repo_dir(), false)?;
     }
-    let root = crate::artifact_stream::admit_reader(env, &target, &mut weights)?;
+    let root = if env.dev && env.profile == Profile::L2 {
+        dev_download(env, &target)?
+    } else {
+        crate::artifact_stream::admit_reader(env, &target, &mut weights)?
+    };
     let (manifest, cas_uri) = admission_manifest(env.dev, manifest, &root, &target)?;
     if env.dev {
         // The runner independently fetches this exact manifest through UID 702.
@@ -1534,6 +1644,30 @@ pub fn model_admit(env: &Env, class: ExecutionClass, inp: &AdmitInput) -> Enclav
         )?;
         tuf_refresh(env, &repo.repo_dir(), false)?;
     }
+    bind(env, manifest, cas_uri, corpus)
+}
+
+/// The signed target policy a development or fixture publisher gives a
+/// model's weights.
+pub(crate) fn target_custom(parsed: &ModelManifestV1) -> serde_json::Value {
+    let min = parsed
+        .security_controls
+        .as_ref()
+        .and_then(|c| c.min_swarm_profile.clone())
+        .unwrap_or_else(|| "L1".into());
+    // The development classification follows the manifest's own minimum
+    // profile, so an L1 model is admissible on an L1 host. Anything that
+    // does not name a known profile stays at the restrictive default.
+    let classification = match min.as_str() {
+        "L1" => "public_l1",
+        "L3" => "restricted_l3",
+        _ => "internal_l2",
+    };
+    json!({"classification": classification, "min_profile": min, "license_policy": {"spdx_id": parsed.license_policy.spdx_id, "allow_p2p_seeding": parsed.license_policy.allow_p2p_seeding}, "lazy_fuse_t": false, "companion_safety_layers": []})
+}
+
+/// Bind the admitted manifest in UID 701.
+fn bind(env: &Env, manifest: Vec<u8>, cas_uri: String, corpus: Option<Vec<u8>>) -> EnclaveResult<Admitted> {
     let mut runner = env.connect(DaemonId::ModelRunner)?;
     // Binding verifies and loads the whole artifact (and a real model's
     // graph), which outlasts the default 30 s I/O bound for GB-sized pairs.
@@ -1560,8 +1694,76 @@ pub fn model_admit(env: &Env, class: ExecutionClass, inp: &AdmitInput) -> Enclav
     }
 }
 
+/// The dev fleet's `models` namespace key: generated, wrapped and registered
+/// by custody (`WrapCasKey`), kept by the dev publisher (the seed encrypts
+/// with it). CAS only ever gets it back through custody. Simulated custody
+/// hardware (software SEP, virtual YubiKey) is re-created at every custody
+/// boot, so its wrapping key is too: the cached key is bound to that boot
+/// and re-provisioned on a new one. Real custody keys persist.
+fn dev_namespace_key(env: &Env) -> EnclaveResult<(enclave_core::secret::SecretKey32, enclave_crypto::namespace::WrappedNamespaceKey)> {
+    use enclave_custody_vaultd::service::{VaultRequest, VaultResponse};
+    #[derive(Serialize, Deserialize)]
+    struct Cached { custody_boot_epoch: Option<String>, wrapped: enclave_crypto::namespace::WrappedNamespaceKey }
+    let dir = env.state_dir.join(crate::dev_seed::DIR);
+    let (key_path, wrapped_path) = (dir.join("models.dek"), dir.join("models.wrapped.json"));
+    let boot = if real_custody() { None } else { Some(status_of(env, DaemonId::CustodyVault)?.boot_epoch_id) };
+    if let (Ok(key), Ok(cached)) = (std::fs::read(&key_path), std::fs::read(&wrapped_path)) {
+        let cached: Cached = serde_json::from_slice(&cached).map_err(|_| err!(EINVAL, "DEV_NAMESPACE_KEY"))?;
+        if cached.custody_boot_epoch == boot {
+            let key: [u8; 32] = key.try_into().map_err(|_| err!(EINVAL, "DEV_NAMESPACE_KEY"))?;
+            return Ok((enclave_core::secret::SecretKey32::new(key), cached.wrapped));
+        }
+    }
+    // Epochs only rise: a new boot's key never reuses an earlier epoch.
+    let epoch = std::fs::read(&wrapped_path).ok()
+        .and_then(|b| serde_json::from_slice::<Cached>(&b).ok())
+        .map_or(1, |c| c.wrapped.epoch + 1);
+    let key = enclave_core::rng::bytes32();
+    let mut custody = env.connect(DaemonId::CustodyVault)?;
+    // Custody's keyring outlives a simulated boot: step past epochs it holds.
+    let wrapped = (epoch..epoch + 64).find_map(|epoch| {
+        let request = VaultRequest::WrapCasKey {
+            namespace: crate::dev_seed::NAMESPACE.into(), epoch, wrapping_epoch: 1,
+            key: enclave_crypto::namespace::SecretMaterial(key.to_vec()),
+        };
+        match custody.call(&request) {
+            Ok(VaultResponse::WrappedCasKey(wrapped)) => Some(Ok(wrapped)),
+            Ok(_) => Some(Err(err!(EIO, "UNEXPECTED_RESPONSE"))),
+            Err(e) if e.is("CAS_KEY_EPOCH_EXISTS") => None,
+            Err(e) => Some(Err(e)),
+        }
+    }).unwrap_or_else(|| Err(err!(EALREADY, "CAS_KEY_EPOCH_EXISTS")))?;
+    let cached = Cached { custody_boot_epoch: boot, wrapped: wrapped.clone() };
+    enclave_core::fsutil::write_private(&key_path, &key)?;
+    enclave_core::fsutil::write_private(&wrapped_path, &serde_json::to_vec(&cached).map_err(|e| err!(EIO, "DEV_NAMESPACE_KEY", "{e}"))?)?;
+    Ok((enclave_core::secret::SecretKey32::new(key), wrapped))
+}
+
+/// Have CAS download a signed L2 target from the dev seed (the production
+/// QUIC path) and return its root.
+fn dev_download(env: &Env, target: &str) -> EnclaveResult<String> {
+    let root = {
+        let repo = DevRepo::open(&env.state_dir.join("tuf"))?;
+        repo.target_hash(target, "blake3").ok_or_else(|| err!(EIO, "DEV_TARGET_MISSING"))?
+    };
+    let uri = format!("cas://blake3-bao-v1/{root}?target={target}&ns={}", crate::dev_seed::NAMESPACE);
+    hydrate(env, &uri)?;
+    Ok(root)
+}
+
+/// Have CAS download and verify a signed encrypted target.
+fn hydrate(env: &Env, uri: &str) -> EnclaveResult<()> {
+    let mut client = env.connect(DaemonId::SwarmSync)?;
+    // A 5.5 GB model at the size-scaled admission rate, plus decryption.
+    // Outlive CAS's own whole-artifact bound, so CAS (not this client) is
+    // what refuses a download that runs too long, and says why.
+    client.set_timeout(Some(Duration::from_millis(crate::dev_seed::TOTAL_TIMEOUT_MS) + Duration::from_secs(600)))?;
+    let _: enclave_swarm_syncd::service::CasResponse = client.call(&enclave_swarm_syncd::service::CasRequest::Hydrate { cas_uri: uri.into() })?;
+    Ok(())
+}
+
 /// Keep publisher-authenticated bytes intact outside the local dev signer.
-fn admission_manifest(
+pub(crate) fn admission_manifest(
     dev: bool,
     bytes: Vec<u8>,
     admitted_root: &str,
@@ -1576,7 +1778,7 @@ fn admission_manifest(
     }
     let mut manifest: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|e| err!(EINVAL, "MANIFEST_SCHEMA", "{e}"))?;
-    let cas_uri = format!("cas://blake3-bao-v1/{admitted_root}?target={target}&ns=models");
+    let cas_uri = format!("cas://blake3-bao-v1/{admitted_root}?target={target}&ns={}", crate::dev_seed::NAMESPACE);
     manifest["artifact"]["blake3"] = json!(admitted_root);
     manifest["artifact"]["cas_uri"] = json!(cas_uri);
     let bytes = serde_json::to_vec(&manifest)
@@ -2290,7 +2492,7 @@ fn validate_policy_sli(snapshot: &enclave_agent_runtime::policy_sli::PolicySliSn
     if snapshot.schema != 1 || snapshot.producer != "uid704-conjunctive-policy-v1"
         || snapshot.boot_epoch_id.is_empty() || snapshot.boot_epoch_id.len() > 128
         || !matches!(snapshot.profile.as_str(), "L1" | "L2" | "L3")
-        || !digest(&snapshot.cedar_bundle_blake3) || !digest(&snapshot.depot_lock_blake3)
+        || !digest(&snapshot.cedar_bundle_blake3) || !digest(&snapshot.mcp_lock_blake3)
         || snapshot.buckets.len() > HISTORY_MINUTES
         || snapshot.observed_total > MAX_COUNT || snapshot.observed_errors > snapshot.observed_total {
         fail!(EINVAL, "POLICY_SLI_INVALID_METADATA");
@@ -2333,7 +2535,7 @@ mod policy_sli_tests {
     fn snapshot() -> PolicySliSnapshot {
         PolicySliSnapshot {
             schema: 1, producer: "uid704-conjunctive-policy-v1".into(), boot_epoch_id: "test-boot".into(),
-            profile: "L2".into(), cedar_bundle_blake3: "a".repeat(64), depot_lock_blake3: "b".repeat(64),
+            profile: "L2".into(), cedar_bundle_blake3: "a".repeat(64), mcp_lock_blake3: "b".repeat(64),
             runtime_uid: 704, runtime_pid: 1234, dev_same_uid: false, as_of_unix_s: Some(1_800_000_000),
             clock_fault: false, overflow: false, observed_total: 1, observed_errors: 0,
             buckets: vec![PolicyBucket { minute: 1_799_999_940, total: 1, bad: 0, unknown: 0, errors: 0 }],

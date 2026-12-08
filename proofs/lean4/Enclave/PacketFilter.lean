@@ -3,7 +3,7 @@ Copyright (c) 2026 Enterprise Enclave Authors. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 
 macOS Darwin Packet Filter (pf) Kernel Quarantine Soundness Proofs
-Normative Specification: crates/depot-enclave/src/pf.rs::render_llm_isolation_rules, ADR-001, & FS-701 §3.1
+Normative Specification: crates/mcp-enclave/src/pf.rs::render_llm_isolation_rules, ADR-001, & FS-701 §3.1
 -/
 
 -- ASSURANCE: a standalone specification using Nat, records and Booleans.
@@ -119,7 +119,7 @@ theorem non_loopback_strictly_dropped (pkt : Packet)
 
 /--
 Corollary 7.3 (Unauthorized Port Egress Strictly Dropped):
-Attempts by an agent to connect to raw backends (OPA 8181/9191, raw depot 8080,
+Attempts by an agent to connect to raw backends (OPA 8181/9191, raw MCP 8080,
 Envoy admin socket) are dropped fail-closed.
 -/
 theorem unauthorized_port_strictly_dropped (pkt : Packet)

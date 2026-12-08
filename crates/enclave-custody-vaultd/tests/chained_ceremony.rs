@@ -586,24 +586,15 @@ fn two_of_three_custodian_quorum() {
     assert!(verify_quorum(&enrolled, 2, &digest, &dup, &mut counters, NOW).is_err());
 }
 
-fn me() -> PeerCredentials {
-    PeerCredentials {
-        uid: enclave_core::ipc::geteuid(),
-        gid: 0,
-        pid: None,
-        audit_token: None,
-        code_identity: None,
-        tls_channel_binding: None,
-    }
-}
-
-#[test]
-fn service_l2_tokenize_detokenize_and_tamper_wipe() {
-    use ed25519_dalek::Signer;
+/// Signed, nonce-bound OIDC step-up for simulated L2/L3 A4 (custody's own
+/// bound verification runs on the token).
+mod signed_oidc {
+    use super::*;
     use enclave_custody_vaultd::oidc_acquisition::{IntentOidcProvider,BoundOidcStepUp};
     use enclave_core::{EnclaveResult,secret::SecretBytes};
+    use ed25519_dalek::Signer;
     use std::sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}};
-    #[derive(Debug)] struct SignedOidcFixture {key:ed25519_dalek::SigningKey,calls:Arc<AtomicUsize>}
+    #[derive(Debug)] pub struct SignedOidcFixture {pub key:ed25519_dalek::SigningKey,pub calls:Arc<AtomicUsize>}
     impl IntentOidcProvider for SignedOidcFixture {
         fn acquire(&mut self,intent:&IntentPayloadV1,start:u64,deadline:u64,cancelled:&AtomicBool)->EnclaveResult<BoundOidcStepUp> {
             if cancelled.load(Ordering::SeqCst) {enclave_core::fail!(EACCES,"FIXTURE_OIDC_CANCELLED");}
@@ -620,10 +611,28 @@ fn service_l2_tokenize_detokenize_and_tamper_wipe() {
             BoundOidcStepUp::from_signed_fixture(&authority,token,nonce,intent,start,deadline,now)
         }
     }
-    #[derive(Debug)] struct CountingBiometric {inner:Box<dyn BiometricProvider+Send>,calls:Arc<AtomicUsize>}
+    #[derive(Debug)] pub struct CountingBiometric {pub inner:Box<dyn BiometricProvider+Send>,pub calls:Arc<AtomicUsize>}
     impl BiometricProvider for CountingBiometric {fn evaluate(&mut self,prompt:&BiometricPrompt)->BiometricOutcome {
         self.calls.fetch_add(1,Ordering::SeqCst);self.inner.evaluate(prompt)
     }}
+}
+use signed_oidc::{CountingBiometric, SignedOidcFixture};
+
+fn me() -> PeerCredentials {
+    PeerCredentials {
+        uid: enclave_core::ipc::geteuid(),
+        gid: 0,
+        pid: None,
+        audit_token: None,
+        code_identity: None,
+        tls_channel_binding: None,
+    }
+}
+
+#[test]
+fn service_l2_tokenize_detokenize_and_tamper_wipe() {
+    use ed25519_dalek::Signer;
+    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
     let policy = ed25519_dalek::SigningKey::generate(&mut rand_core::OsRng);
     let now = enclave_crypto::time::now_unix();
     let mut hw = VaultHardware::simulated(Profile::L2, now).unwrap();
@@ -805,6 +814,51 @@ fn service_l1_never_detokenizes_c4_and_rejects_over_bound() {
     .unwrap();
 }
 
+/// B5.2 (R4, R12): an L2 bulk set is sealed under `Envelope_A4` only. No
+/// A3 ceremony opens any row of it, single or bulk; only an A4 chained
+/// ceremony with a signed OIDC step-up releases the set.
+#[test]
+fn service_l2_bulk_set_is_a4_only_and_never_opens_under_a3() {
+    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
+    let now = enclave_crypto::time::now_unix();
+    let bulk = || VaultRequest::Tokenize {
+        items: vec![
+            TokenizeItem { value: "a@b.io".into(), declared: None },
+            TokenizeItem { value: "c@d.io".into(), declared: None },
+        ],
+        bulk_set: true,
+        grant: None,
+    };
+    let config = || VaultConfig { profile: Profile::L2, ..Default::default() };
+    // A3 refusals on their own fixtures: each denied attempt spends a prompt
+    // admission, and the A4 release below must start with a fresh budget.
+    for rows in [1usize, 2] {
+        let denied = VaultService::start(config(), VaultHardware::simulated(Profile::L2, now).unwrap()).unwrap();
+        let VaultResponse::Tokens(t) = denied.handle(&me(), bulk()).unwrap() else { panic!() };
+        let surrogates: Vec<String> = t.iter().take(rows).map(|t| t.token.clone()).collect();
+        let error = denied.handle(&me(), VaultRequest::Detokenize {
+            surrogates, draft: detok(Profile::L2, ActionClass::A3, rows as u64),
+        }).unwrap_err();
+        // One row: the A3 grant reaches the vault, which refuses the A4 tier
+        // before any unwrap. Two rows: refused as an A3 intent, before any prompt.
+        let expected = if rows == 1 { "A4_GRANT_REQUIRED" } else { "BULK_REQUIRES_A4" };
+        assert!(error.is(expected), "{error}");
+    }
+    let mut hw = VaultHardware::simulated(Profile::L2, now).unwrap();
+    let oidc_calls = Arc::new(AtomicUsize::new(0));
+    hw.oidc_provider = Some(Box::new(SignedOidcFixture {
+        key: ed25519_dalek::SigningKey::from_bytes(&[76; 32]), calls: oidc_calls.clone(),
+    }));
+    let svc = VaultService::start(config(), hw).unwrap();
+    let VaultResponse::Tokens(t) = svc.handle(&me(), bulk()).unwrap() else { panic!() };
+    let surrogates: Vec<String> = t.iter().map(|t| t.token.clone()).collect();
+    let VaultResponse::Delivered { rows, .. } = svc.handle(&me(), VaultRequest::Detokenize {
+        surrogates, draft: detok(Profile::L2, ActionClass::A4, 2),
+    }).unwrap() else { panic!() };
+    assert_eq!(rows, 2);
+    assert_eq!(oidc_calls.load(Ordering::SeqCst), 1);
+}
+
 fn detok(
     profile: Profile,
     action: ActionClass,
@@ -831,7 +885,7 @@ fn draft(action: ActionClass) -> enclave_core::intent_draft::IntentDraftV1 {
         action_class: action,
         profile: Profile::L2,
         data_class: enclave_core::label::Conf::C3,
-        tool_name: "depot://postgres/export_csv".into(),
+        tool_name: "mcp://postgres/export_csv".into(),
         target_namespace: "dev-billing".into(),
         canonical_verb: "Export".into(),
         row_count_bound: 1,
@@ -893,7 +947,7 @@ fn tool_step_up_intent_is_built_by_uid_703() {
     .unwrap();
     assert_eq!(
         i.human_summary_trusted.as_deref(),
-        Some("Export <= 1 C3 rows via depot://postgres/export_csv")
+        Some("Export <= 1 C3 rows via mcp://postgres/export_csv")
     );
     assert!(i
         .required_factors

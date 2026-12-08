@@ -5,7 +5,7 @@
 //! [`run_service`]. In **production** mode peers are authorised by the
 //! ADR-006 UID matrix ([`crate::ipc::production_policy`]) and daemons expect
 //! each other at their production UIDs. **Development** mode
-//! (`--dev-same-uid`, used by `depot-enclave daemon start --dev` and the
+//! (`--dev-same-uid`, used by `mcp-enclave daemon start --dev` and the
 //! integration tests) runs all five daemons under the invoking UID; it is
 //! reported in every status reply and never enabled by the LaunchDaemon plists.
 

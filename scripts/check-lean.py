@@ -7,10 +7,10 @@ of required theorems by definitions are failures. Source text is not proof evide
 
 from __future__ import annotations
 
-import hashlib
-import json
-import platform
 import re
+import json
+import hashlib
+import platform
 import shutil
 import subprocess
 import sys
@@ -85,10 +85,7 @@ REQUIRED_FILES = [
 REQUIRED_THEOREMS = [
     ("Enclave/TicketProtocol.lean", "signing_bytes_injective"),
     ("Enclave/DelegationProtocol.lean", "trace_conserves"),
-    (
-        "Enclave/DelegatedAdaptiveComposition.lean",
-        "delegation_settlement_enforces_adaptive_bayes_bound",
-    ),
+    ("Enclave/DelegatedAdaptiveComposition.lean", "delegation_settlement_enforces_adaptive_bayes_bound"),
     ("Enclave/DelegationAccounting.lean", "arbitrary_accounting_history_safe"),
     ("Enclave/DelegationAccounting.lean", "cumulative_spent_of_each_tree_is_bounded"),
     ("Enclave/CapabilityProtocol.lean", "resolution_authentic"),
@@ -102,110 +99,56 @@ REQUIRED_THEOREMS = [
     ("Enclave/LedgerProtocol.lean", "acknowledged_prefix_survives_crashes"),
     ("Enclave/LedgerProtocol.lean", "crash_recovery_preserves_acknowledged_contents"),
     ("Enclave/ArtifactProtocol.lean", "published_bytes_verified"),
-    (
-        "Enclave/ArtifactProtocol.lean",
-        "publication_requires_authentic_companion_content",
-    ),
+    ("Enclave/ArtifactProtocol.lean", "publication_requires_authentic_companion_content"),
     ("Enclave/ArtifactProtocol.lean", "arbitrary_staging_crash_history_authentic"),
     ("Enclave/LifecycleProtocol.lean", "old_generation_remains_invalid"),
     ("Enclave/CustodyProtocol.lean", "release_has_bound_verified_factors"),
     ("Enclave/CustodyLifecycle.lean", "release_obeys_factor_matrix"),
-    (
-        "Enclave/EgressFinalization.lean",
-        "arbitrary_history_has_exclusive_terminal_states",
-    ),
+    ("Enclave/EgressFinalization.lean", "arbitrary_history_has_exclusive_terminal_states"),
     ("Enclave/EgressFinalization.lean", "signed_slot_cannot_be_released_later"),
     ("Enclave/EgressFinalization.lean", "released_slot_cannot_be_signed_later"),
-    (
-        "Enclave/EgressAttestorComposition.lean",
-        "arbitrary_interleaving_preserves_both_registries",
-    ),
-    (
-        "Enclave/EgressAttestorComposition.lean",
-        "joint_reservation_survives_future_interleavings_without_any_local_release",
-    ),
+    ("Enclave/EgressAttestorComposition.lean", "arbitrary_interleaving_preserves_both_registries"),
+    ("Enclave/EgressAttestorComposition.lean", "joint_reservation_survives_future_interleavings_without_any_local_release"),
     ("Enclave/EgressProtocol.lean", "released_slot_never_tombstoned_later"),
     ("Enclave/AdaptiveQif.lean", "adaptive_bayes_cardinality_bound"),
     ("Enclave/FallibleQif.lean", "charged_alphabet_includes_failure"),
-    (
-        "Enclave/FallibleQif.lean",
-        "full_window_permits_at_most_4095_values_plus_failure",
-    ),
+    ("Enclave/FallibleQif.lean", "full_window_permits_at_most_4095_values_plus_failure"),
     ("Enclave/FractionalQif.lean", "exact_price_never_undercharges"),
     ("Enclave/FractionalQif.lean", "fractional_budget_implies_4096_bound"),
     ("Enclave/AdaptiveBudget.lean", "variable_arity_channel_preserves_probability"),
     ("Enclave/AdaptiveBudget.lean", "adaptive_fractional_12000_budget_bayes_bound"),
     ("Enclave/AdaptiveBudget.lean", "executable_monitor_enforces_adaptive_bayes_bound"),
     ("Enclave/RollingQif.lean", "arbitrary_rolling_history_bounded"),
-    (
-        "Enclave/RollingQifRefinement.lean",
-        "arbitrary_native_history_refines_eager_history",
-    ),
-    (
-        "Enclave/RollingQifRefinement.lean",
-        "arbitrary_native_history_live_usage_bounded",
-    ),
+    ("Enclave/RollingQifRefinement.lean", "arbitrary_native_history_refines_eager_history"),
+    ("Enclave/RollingQifRefinement.lean", "arbitrary_native_history_live_usage_bounded"),
     ("Enclave/RollingQifRefinement.lean", "accepted_machine_addition_is_exact"),
     ("Enclave/RollingKeyNormalization.lean", "normalized_native_loop_refines_debit"),
     ("Enclave/RollingKeyNormalization.lean", "actual_string_key_normalization_unique"),
-    (
-        "Enclave/RollingAdaptiveComposition.lean",
-        "rolling_settlement_enforces_adaptive_bayes_bound",
-    ),
+    ("Enclave/RollingAdaptiveComposition.lean", "rolling_settlement_enforces_adaptive_bayes_bound"),
     ("Enclave/DagProtocol.lean", "accepted_child_dominates_each_parent"),
     ("Enclave/DagProtocol.lean", "constructed_ancestor_taint_monotone"),
     ("Enclave/AutomataProtocol.lean", "executable_iff_path"),
     ("Enclave/SchemaAutomata.lean", "checked_finite_certificate_recognizes_language"),
     ("Enclave/IpcProtocol.lean", "reserve_enforces_caps"),
     ("Enclave/IpcProtocol.lean", "arbitrary_resource_history_bounded"),
-    (
-        "Enclave/MerkleIndexBinding.lean",
-        "accepted_native_opening_binds_claimed_index_or_collision",
-    ),
-    (
-        "Enclave/MerkleIndexBinding.lean",
-        "padded_constructor_binds_actual_member_position",
-    ),
+    ("Enclave/MerkleIndexBinding.lean", "accepted_native_opening_binds_claimed_index_or_collision"),
+    ("Enclave/MerkleIndexBinding.lean", "padded_constructor_binds_actual_member_position"),
     ("Enclave/MerkleIndexBinding.lean", "key_pair_encoding_injective"),
-    (
-        "Enclave/MerkleIndexBinding.lean",
-        "size_committed_opening_binds_exact_index_or_collision",
-    ),
-    (
-        "Enclave/MerkleIndexBinding.lean",
-        "unique_leaf_digests_exclude_repeated_key_pairs",
-    ),
+    ("Enclave/MerkleIndexBinding.lean", "size_committed_opening_binds_exact_index_or_collision"),
+    ("Enclave/MerkleIndexBinding.lean", "unique_leaf_digests_exclude_repeated_key_pairs"),
     ("Enclave/MerkleProtocol.lean", "forged_nonmember_exhibits_collision"),
     ("Enclave/MerkleProtocol.lean", "bottom_up_nonmember_exhibits_collision"),
     ("Enclave/FieldRangeProofs.lean", "constrained_used_has_fourteen_bit_range"),
     ("Enclave/EpochAirCorrespondence.lean", "actual_epoch_full_integer_accounting"),
-    (
-        "Enclave/EpochAirSlotCoverage.lean",
-        "actual_trace_covers_every_public_slot_exactly_once",
-    ),
-    (
-        "Enclave/EpochAirSlotCoverage.lean",
-        "every_public_offset_has_exactly_one_active_row",
-    ),
+    ("Enclave/EpochAirSlotCoverage.lean", "actual_trace_covers_every_public_slot_exactly_once"),
+    ("Enclave/EpochAirSlotCoverage.lean", "every_public_offset_has_exactly_one_active_row"),
     ("Enclave/EpochAirSlotCoverage.lean", "supported_degree_prevents_sequence_wrap"),
-    (
-        "Enclave/EpochAirSlotCoverage.lean",
-        "native_bounded_trace_covers_absolute_interval",
-    ),
-    (
-        "Enclave/EpochAirSlotCoverage.lean",
-        "encoded_absolute_endpoints_satisfy_actual_span_constraint",
-    ),
-    (
-        "Enclave/EpochAirSlotCoverage.lean",
-        "actual_active_row_has_exactly_one_slot_kind",
-    ),
+    ("Enclave/EpochAirSlotCoverage.lean", "native_bounded_trace_covers_absolute_interval"),
+    ("Enclave/EpochAirSlotCoverage.lean", "encoded_absolute_endpoints_satisfy_actual_span_constraint"),
+    ("Enclave/EpochAirSlotCoverage.lean", "actual_active_row_has_exactly_one_slot_kind"),
     ("Enclave/EpochAirSlotCoverage.lean", "actual_tombstones_have_zero_charge"),
     ("Enclave/EpochAirSlotCoverage.lean", "actual_padding_has_zero_charge"),
-    (
-        "Enclave/EpochAirSlotCoverage.lean",
-        "actual_epoch_accounts_exactly_the_public_slots",
-    ),
+    ("Enclave/EpochAirSlotCoverage.lean", "actual_epoch_accounts_exactly_the_public_slots"),
     ("Enclave/PacketPolicy.lean", "anchor_exact_policy"),
     ("Test/ProtocolCoverageTest.lean", "ticket_live_replay_survives_capacity_pressure"),
     ("Enclave/Lattice.lean", "conf_le_refl"),
@@ -251,10 +194,7 @@ REQUIRED_THEOREMS = [
     ("Enclave/ProbabilisticQif.lean", "conditional_weighted_sum_power_bound"),
     ("Enclave/StatefulPacketFilter.lean", "empty_table_preserves_quarantine"),
     ("Enclave/StatefulPacketFilter.lean", "non_loopback_state_lookup_impossible"),
-    (
-        "Enclave/StatefulPacketFilter.lean",
-        "model_agent_packet_verdict_characterization",
-    ),
+    ("Enclave/StatefulPacketFilter.lean", "model_agent_packet_verdict_characterization"),
     ("Enclave/StatefulPacketFilter.lean", "state_table_quarantine_invariant"),
     ("Enclave/StatefulPacketFilter.lean", "out_of_window_packet_strictly_dropped"),
     ("Enclave/SqlAstGuard.lean", "sql_guard_rejects_mutations"),
@@ -300,10 +240,7 @@ REQUIRED_THEOREMS = [
     ("Enclave/CrashConsistencyWal.lean", "filtered_wal_records_satisfy_predicate"),
     ("Enclave/CrashConsistencyWal.lean", "wal_torn_write_detection"),
     ("Enclave/CrashConsistencyWal.lean", "wal_committed_atomic_prefix"),
-    (
-        "Enclave/ExtractionGapDefense.lean",
-        "model_record_active_step_matches_copied_fsm",
-    ),
+    ("Enclave/ExtractionGapDefense.lean", "model_record_active_step_matches_copied_fsm"),
     ("Enclave/ExtractionGapDefense.lean", "model_record_fault_latches_quarantine"),
     ("Enclave/ExtractionGapDefense.lean", "no_panic_termination"),
     ("Enclave/TierTwoAssurance.lean", "peer_rate_limiter_bounded_traffic"),
@@ -367,10 +304,7 @@ REQUIRED_THEOREMS = [
     ("Enclave/WasiCapabilitySandbox.lean", "numeric_fd_membership_rejects"),
     ("Enclave/DelegationTreeConservation.lean", "delegation_tree_fuel_conservation"),
     ("Enclave/DelegationTreeConservation.lean", "max_depth_termination"),
-    (
-        "Enclave/CompositionalNoninterference.lean",
-        "composition_preserves_noninterference",
-    ),
+    ("Enclave/CompositionalNoninterference.lean", "composition_preserves_noninterference"),
     ("Enclave/CompositionalNoninterference.lean", "channel_label_integrity"),
     ("Enclave/HybridKdfCombiner.lean", "model_unbroken_flag_disjunction"),
     ("Enclave/HybridKdfCombiner.lean", "model_max_ge_pqc_field"),
@@ -379,10 +313,7 @@ REQUIRED_THEOREMS = [
     ("Enclave/FriProximitySoundness.lean", "model_degree_field_halved"),
     ("Enclave/FriProximitySoundness.lean", "positive_degree_field_decreases"),
     ("Enclave/HpkeAuthEncapSoundness.lean", "numeric_tag_mismatch_returns_none"),
-    (
-        "Enclave/HpkeAuthEncapSoundness.lean",
-        "numeric_identity_and_tag_match_returns_payload",
-    ),
+    ("Enclave/HpkeAuthEncapSoundness.lean", "numeric_identity_and_tag_match_returns_payload"),
     ("Enclave/CrashConsistentRecovery.lean", "two_phase_epoch_atomicity"),
     ("Enclave/CrashConsistentRecovery.lean", "rollback_unflushed_hardware_increment"),
     ("Enclave/UsbYankZeroization.lean", "usb_disconnect_instant_zeroize"),
@@ -390,35 +321,20 @@ REQUIRED_THEOREMS = [
     ("Test/MicroarchitectureAssuranceTest.lean", "test_constant_time_c4_length"),
     ("Test/MicroarchitectureAssuranceTest.lean", "test_seatbelt_child_narrowed"),
     ("Test/MicroarchitectureAssuranceTest.lean", "test_stale_audit_token_rejected"),
-    (
-        "Test/MicroarchitectureAssuranceTest.lean",
-        "test_rss_allocation_overflow_rejected",
-    ),
+    ("Test/MicroarchitectureAssuranceTest.lean", "test_rss_allocation_overflow_rejected"),
     ("Test/AgenticGovernanceAssuranceTest.lean", "test_high_ece_draft_rejected"),
     ("Test/AgenticGovernanceAssuranceTest.lean", "test_q16_scaling_order"),
     ("Test/AgenticGovernanceAssuranceTest.lean", "test_wasi_oob_access_fails"),
     ("Test/AgenticGovernanceAssuranceTest.lean", "test_max_depth_agent_cannot_spawn"),
     ("Test/AdvancedCryptoAssuranceTest.lean", "test_composition_label_raised"),
-    (
-        "Test/AdvancedCryptoAssuranceTest.lean",
-        "test_hybrid_kdf_classical_break_tolerated",
-    ),
+    ("Test/AdvancedCryptoAssuranceTest.lean", "test_hybrid_kdf_classical_break_tolerated"),
     ("Test/AdvancedCryptoAssuranceTest.lean", "test_air_row_valid"),
     ("Test/AdvancedCryptoAssuranceTest.lean", "test_fri_folding_halves_degree"),
     ("Test/AdvancedCryptoAssuranceTest.lean", "test_hpke_tampered_tag_fails"),
-    (
-        "Test/HardwareResilienceAssuranceTest.lean",
-        "test_crash_recovery_rolls_back_unflushed",
-    ),
-    (
-        "Test/HardwareResilienceAssuranceTest.lean",
-        "test_crash_recovery_rolls_forward_committed",
-    ),
+    ("Test/HardwareResilienceAssuranceTest.lean", "test_crash_recovery_rolls_back_unflushed"),
+    ("Test/HardwareResilienceAssuranceTest.lean", "test_crash_recovery_rolls_forward_committed"),
     ("Test/HardwareResilienceAssuranceTest.lean", "test_usb_yank_zeroizes_slot"),
-    (
-        "Test/HardwareResilienceAssuranceTest.lean",
-        "test_zeroized_slot_fails_detokenize",
-    ),
+    ("Test/HardwareResilienceAssuranceTest.lean", "test_zeroized_slot_fails_detokenize"),
 ]
 
 
@@ -429,14 +345,8 @@ REQUIRED_THEOREMS += [
     ("Enclave/TransportAdmission.lean", "arbitrary_history_preserves_counter_bounds"),
     ("Enclave/TransportAdmission.lean", "stale_epoch_remains_invalid"),
     ("Enclave/TransportAdmission.lean", "last_serialized_wipe_controls_latch"),
-    (
-        "Test/TransportAdmissionTest.lean",
-        "current_contract_receipt_after_fence_counterexample",
-    ),
-    (
-        "Test/TransportAdmissionTest.lean",
-        "current_contract_queued_fd_after_wipe_counterexample",
-    ),
+    ("Test/TransportAdmissionTest.lean", "current_contract_receipt_after_fence_counterexample"),
+    ("Test/TransportAdmissionTest.lean", "current_contract_queued_fd_after_wipe_counterexample"),
     ("Test/TransportAdmissionTest.lean", "legitimate_release_all_profiles"),
     ("Enclave/SnapshotBrokerProtocol.lean", "arbitrary_history_owned_platform"),
     ("Enclave/SnapshotBrokerProtocol.lean", "foreign_eexist_never_owned"),
@@ -444,80 +354,52 @@ REQUIRED_THEOREMS += [
     ("Enclave/SnapshotBrokerProtocol.lean", "revoke_uses_original_authority"),
     ("Enclave/NamespaceKeyringProtocol.lean", "history_never_lost"),
     ("Enclave/NamespaceKeyringProtocol.lean", "floor_never_decreases"),
-    (
-        "Enclave/NamespaceKeyringProtocol.lean",
-        "state_ahead_checkpoint_allows_old_authenticated_state",
-    ),
+    ("Enclave/NamespaceKeyringProtocol.lean", "state_ahead_checkpoint_allows_old_authenticated_state"),
     ("Enclave/NamespaceKeyringProtocol.lean", "migration_marker_history_sticky"),
     ("Enclave/NamespaceKeyringProtocol.lean", "poison_history_denies_all_leases"),
     ("Enclave/NamespaceKeyringProtocol.lean", "disabled_history_denies_all_leases"),
     ("Enclave/SwarmAuthorization.lean", "arbitrary_construction_never_amplifies"),
-    (
-        "Enclave/SwarmAuthorization.lean",
-        "admitted_constructed_wire_preserves_parent_root_scope",
-    ),
+    ("Enclave/SwarmAuthorization.lean", "admitted_constructed_wire_preserves_parent_root_scope"),
     ("Enclave/SwarmAuthorization.lean", "admitted_wire_has_exact_pop_tuple"),
     ("Enclave/SwarmAuthorization.lean", "revoked_peer_cannot_renew_after_any_history"),
-    (
-        "Enclave/TransportClosure.lean",
-        "arbitrary_history_resource_and_reservation_bounds",
-    ),
-    (
-        "Enclave/TransportClosure.lean",
-        "arbitrary_history_visible_certificate_integrity",
-    ),
+    ("Enclave/TransportClosure.lean", "arbitrary_history_resource_and_reservation_bounds"),
+    ("Enclave/TransportClosure.lean", "arbitrary_history_visible_certificate_integrity"),
     ("Enclave/TransportClosure.lean", "visible_certificate_has_exact_main_metadata"),
     ("Enclave/TransportClosure.lean", "rollback_preserves_foreign_effects"),
     ("Enclave/TransportClosure.lean", "l3_registry_fallback_refused"),
     ("Enclave/TransportStartup.lean", "arbitrary_history_serving_has_startup_checks"),
     ("Enclave/TransportStartup.lean", "canonical_failure_has_no_fallback"),
-    (
-        "Enclave/TransportStartup.lean",
-        "admitted_l3_snapshot_has_only_known_permitted_descriptors",
-    ),
+    ("Enclave/TransportStartup.lean", "admitted_l3_snapshot_has_only_known_permitted_descriptors"),
     ("Enclave/TransportStartup.lean", "strict_profiles_require_complete_registration"),
 ]
 
 # Reviewed local serialized-release subset; qualified names retain the nested namespace.
-REQUIRED_THEOREMS += [
-    ("Enclave/TransportAdmission.lean", "LocalSerial." + name)
-    for name in (
-        "held_serial_prevents_fence",
-        "established_fence_is_disabled_and_serial_free",
-        "handoff_requires_current_boot_generation_and_time",
-        "old_generation_cannot_begin_handoff",
-        "expired_handoff_cannot_report_complete",
-        "partial_failure_cannot_record_delivery",
-        "generation_monotone",
-        "exhausted_generation_refuses_authorization_and_handoff",
-        "exhausted_generation_remains_refused",
-        "stale_generation_remains_unstartable",
-    )
-]
+REQUIRED_THEOREMS += [("Enclave/TransportAdmission.lean", "LocalSerial." + name) for name in (
+    'held_serial_prevents_fence',
+    'established_fence_is_disabled_and_serial_free',
+    'handoff_requires_current_boot_generation_and_time',
+    'old_generation_cannot_begin_handoff',
+    'expired_handoff_cannot_report_complete',
+    'partial_failure_cannot_record_delivery',
+    'generation_monotone',
+    'exhausted_generation_refuses_authorization_and_handoff',
+    'exhausted_generation_remains_refused',
+    'stale_generation_remains_unstartable',
+)]
 
 # These reviewed transport model definitions are part of their theorem contract.
 # A theorem-type digest alone does not detect weakening a referenced definition.
 # Updating this manifest is an explicit review action, never part of CI.
 TRANSPORT_MODULES = (
-    "TransportAdmission",
-    "SnapshotBrokerProtocol",
-    "NamespaceKeyringProtocol",
-    "SwarmAuthorization",
-    "TransportClosure",
-    "TransportStartup",
+    "TransportAdmission", "SnapshotBrokerProtocol", "NamespaceKeyringProtocol",
+    "SwarmAuthorization", "TransportClosure", "TransportStartup",
 )
 TRANSPORT_CONTRACT_FILES = tuple(
-    path
-    for name in TRANSPORT_MODULES
+    path for name in TRANSPORT_MODULES
     for path in (f"Enclave/{name}.lean", f"Test/{name}Test.lean")
-) + (
-    "Enclave.lean",
-    "Test.lean",
-    "Enclave/RustGuardSemantics.lean",
-    "Enclave/TransportGuardSource.lean",
-    "Enclave/TransportGuardRefinement.lean",
-    "Test/TransportGuardRefinementTest.lean",
-)
+) + ("Enclave.lean", "Test.lean", "Enclave/RustGuardSemantics.lean",
+     "Enclave/TransportGuardSource.lean", "Enclave/TransportGuardRefinement.lean",
+     "Test/TransportGuardRefinementTest.lean")
 
 TRANSPORT_GUARD_INPUTS = (
     "scripts/check-transport-guards.py",
@@ -528,41 +410,20 @@ TRANSPORT_GUARD_INPUTS = (
     "crates/enclave-swarm-syncd/src/config.rs",
 )
 
-REQUIRED_THEOREMS += [
-    ("Enclave/TransportGuardRefinement.lean", name)
-    for name in (
-        "encrypt_guard_exact",
-        "decrypt_guard_exact",
-        "accepted_encrypt_has_decrypt_geometry",
-        "accepted_decrypt_has_encrypt_geometry",
-        "custody_guard_exact",
-        "enumeration_guard_exact",
-        "enumeration_returns_complete_positive_records",
-        "query_guard_exact",
-        "envelope_guard_exact",
-        "exact_query_positive_domain_bridge",
-        "zero_length_helper_is_distinct_from_positive_structure_model",
-        "monitor_optional_exact",
-        "monitor_strict_error_preserves_payload",
-        "disk_reserve_exact",
-        "bounded_write_exact",
-        "accepted_write_length_and_contents",
-    )
-]
+REQUIRED_THEOREMS += [("Enclave/TransportGuardRefinement.lean", name) for name in (
+    "encrypt_guard_exact", "decrypt_guard_exact", "accepted_encrypt_has_decrypt_geometry",
+    "accepted_decrypt_has_encrypt_geometry", "custody_guard_exact", "enumeration_guard_exact",
+    "enumeration_returns_complete_positive_records", "query_guard_exact", "envelope_guard_exact",
+    "exact_query_positive_domain_bridge", "zero_length_helper_is_distinct_from_positive_structure_model",
+    "monitor_optional_exact", "monitor_strict_error_preserves_payload", "disk_reserve_exact",
+    "bounded_write_exact", "accepted_write_length_and_contents")]
 
 
 def validate_transport_guards(base_dir: Path) -> dict:
-    result = subprocess.run(
-        [sys.executable, "-B", str(base_dir / TRANSPORT_GUARD_INPUTS[0])],
-        cwd=base_dir,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    result = subprocess.run([sys.executable, "-B", str(base_dir / TRANSPORT_GUARD_INPUTS[0])],
+                            cwd=base_dir, capture_output=True, text=True, timeout=30)
     if result.returncode:
-        raise RuntimeError(
-            "source-derived transport guard check failed: " + result.stderr.strip()
-        )
+        raise RuntimeError("source-derived transport guard check failed: " + result.stderr.strip())
     provenance = json.loads(result.stdout)
     if provenance.get("status") != "PASS":
         raise RuntimeError("source-derived transport guard check did not pass")
@@ -578,10 +439,7 @@ def validate_transport_contracts(lean_dir: Path) -> None:
         raise RuntimeError("reviewed transport definition contract inventory changed")
     for relative, digest in expected.items():
         path = lean_dir / relative
-        if (
-            not path.is_file()
-            or hashlib.sha256(path.read_bytes()).hexdigest() != digest
-        ):
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"reviewed transport definition changed: {relative}")
 
 
@@ -601,21 +459,14 @@ def validate_compiled(lean_dir: Path, output: str) -> dict[str, str]:
             raise RuntimeError(f"missing namespace in {rel_file}")
         name = namespace.group(1) + "." + theorem
         if name not in declarations:
-            raise RuntimeError(
-                f"required kernel theorem missing or replaced by a definition: {name}"
-            )
+            raise RuntimeError(f"required kernel theorem missing or replaced by a definition: {name}")
     manifest = lean_dir / "theorem-types.json"
     if manifest.exists():
         expected = json.loads(manifest.read_text(encoding="utf-8"))
         for name, digest in expected.items():
             signature = declarations.get(name)
-            if (
-                signature is None
-                or hashlib.sha256(signature.encode()).hexdigest() != digest
-            ):
-                raise RuntimeError(
-                    f"reviewed theorem type changed or disappeared: {name}"
-                )
+            if signature is None or hashlib.sha256(signature.encode()).hexdigest() != digest:
+                raise RuntimeError(f"reviewed theorem type changed or disappeared: {name}")
     return declarations
 
 
@@ -623,11 +474,8 @@ def check_lean_package(base_dir: Path) -> None:
     lean_dir = base_dir / "proofs" / "lean4"
     report_path = base_dir / "reports" / "lean-build.json"
     report_path.unlink(missing_ok=True)
-    for rel_path in (
-        REQUIRED_FILES
-        + [p for p, _ in REQUIRED_THEOREMS]
-        + ["Audit.lean", "lake-manifest.json", "theorem-types.json", "COVERAGE.md"]
-    ):
+    for rel_path in REQUIRED_FILES + [p for p, _ in REQUIRED_THEOREMS] + [
+            "Audit.lean", "lake-manifest.json", "theorem-types.json", "COVERAGE.md"]:
         if not (lean_dir / rel_path).is_file():
             raise RuntimeError(f"missing required Lean source: {rel_path}")
     if (lean_dir / "lean-toolchain").read_text().strip() != PINNED_TOOLCHAIN:
@@ -637,70 +485,38 @@ def check_lean_package(base_dir: Path) -> None:
     lake = shutil.which("lake")
     lean = shutil.which("lean")
     if not lake or not lean:
-        raise RuntimeError(
-            "Lean and Lake are required; install the pinned toolchain. No proof check ran."
-        )
-    version = subprocess.check_output(
-        [lake, "env", "lean", "--version"], cwd=lean_dir, text=True
-    )
+        raise RuntimeError("Lean and Lake are required; install the pinned toolchain. No proof check ran.")
+    version = subprocess.check_output([lake, "env", "lean", "--version"], cwd=lean_dir, text=True)
     if PINNED_VERSION not in version:
         raise RuntimeError(f"wrong Lean compiler: {version.strip()}")
     print(version.strip(), flush=True)
-    subprocess.run(
-        [lake, "build", "Enclave", "Test", "enclave_verifier"],
-        cwd=lean_dir,
-        check=True,
-        timeout=600,
-    )
-    audit = subprocess.run(
-        [lake, "env", "lean", "Audit.lean"],
-        cwd=lean_dir,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
+    subprocess.run([lake, "build", "Enclave", "Test", "enclave_verifier"], cwd=lean_dir,
+                   check=True, timeout=600)
+    audit = subprocess.run([lake, "env", "lean", "Audit.lean"], cwd=lean_dir,
+                           capture_output=True, text=True, timeout=300)
     if audit.returncode:
         print(audit.stdout, file=sys.stderr)
         print(audit.stderr, file=sys.stderr)
         raise RuntimeError("kernel declaration / transitive axiom audit failed")
     declarations = validate_compiled(lean_dir, audit.stdout)
-    sources = sorted(
-        [
-            *lean_dir.glob("Enclave/*.lean"),
-            *lean_dir.glob("Test/*.lean"),
-            *lean_dir.glob("*.lean"),
-            lean_dir / "lean-toolchain",
-            lean_dir / "lake-manifest.json",
-            lean_dir / "theorem-types.json",
-            lean_dir / "transport-contracts.json",
-            base_dir / "scripts/check-lean.py",
-            *(base_dir / p for p in TRANSPORT_GUARD_INPUTS),
-        ]
-    )
-    hashes = {
-        str(p.relative_to(base_dir)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in sources
-    }
-    report = dict(
-        result="PASS",
-        git_revision=subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=base_dir, text=True
-        ).strip(),
-        host=platform.platform(),
-        lean_version=version.strip(),
-        kernel_theorems=len(declarations),
-        source_sha256=hashes,
+    sources = sorted([*lean_dir.glob("Enclave/*.lean"), *lean_dir.glob("Test/*.lean"),
+                      *lean_dir.glob("*.lean"), lean_dir / "lean-toolchain",
+                      lean_dir / "lake-manifest.json", lean_dir / "theorem-types.json",
+                      lean_dir / "transport-contracts.json",
+                      base_dir / "scripts/check-lean.py",
+                      *(base_dir / p for p in TRANSPORT_GUARD_INPUTS)])
+    hashes = {str(p.relative_to(base_dir)): hashlib.sha256(p.read_bytes()).hexdigest()
+              for p in sources}
+    report = dict(result="PASS", git_revision=subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=base_dir, text=True).strip(),
+        host=platform.platform(), lean_version=version.strip(),
+        kernel_theorems=len(declarations), source_sha256=hashes,
         selected_guard_translation=guard_provenance,
-        assurance="Lean model statements; no production or hardware verification implied",
-    )
+        assurance="Lean model statements; no production or hardware verification implied")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    print(
-        f"PASS: compiled models, tests and executable; audited {len(declarations)} kernel theorems."
-    )
-    print(
-        "Assurance: Lean model statements only; production correspondence requires separate checks."
-    )
+    print(f"PASS: compiled models, tests and executable; audited {len(declarations)} kernel theorems.")
+    print("Assurance: Lean model statements only; production correspondence requires separate checks.")
 
 
 def main() -> None:

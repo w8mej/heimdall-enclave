@@ -39,7 +39,7 @@ use crate::transport::receipt::PoisonReceipt;
 /// ALPN identifier for L2 swarm capabilities.
 pub const CAS_SWARM_ALPN: &[u8] = b"enclave-cas-v2";
 /// Capability operation for a single authenticated CAS slice read.
-pub const L2_READ_TOOL: &str = "depot://cas/read_slice";
+pub const L2_READ_TOOL: &str = "mcp://cas/read_slice";
 const MAX_REPLAY_CHAINS: usize = 4096;
 
 #[cfg(test)]
@@ -751,7 +751,7 @@ mod tests {
         let delegated=attenuate(&token,&caveats,&f.peer.public_key,&f.peer.channel_binding).unwrap();
         let req=signed(&f,&delegated,&base,0);
         assert!(matches!(f.node.handle_request(&f.peer,&req,|_,_| Some(vec![1])).unwrap(),L2ChunkResponse::Data{..}));
-        caveats.tools=vec!["depot://cas/other".into()];
+        caveats.tools=vec!["mcp://cas/other".into()];
         let narrowed=attenuate(&token,&caveats,&f.peer.public_key,&f.peer.channel_binding).unwrap();
         denied(&f,&f.peer,&signed(&f,&narrowed,&base,1));
         let no_scope=pop_biscuit::mint_root(&f.issuer,&pop_biscuit::AuthorityClaims {

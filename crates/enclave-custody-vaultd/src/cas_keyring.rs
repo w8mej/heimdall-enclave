@@ -23,6 +23,10 @@ struct Ring {
     capsule_mode:CapsuleMode,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
     capsules:BTreeMap<u64,NamespaceKekCapsule>,
+    /// L2 access envelopes (FS-703 §3.5 Option C): the same DEK as `keys`
+    /// under the Secure Enclave-only access KEK, released under an A2 lease.
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    access:BTreeMap<u64,WrappedNamespaceKey>,
 }
 
 /// This is a storage mode, never admission. A committed membership must refuse
@@ -87,6 +91,11 @@ impl CasKeyring {
                     ring.capsules.get(epoch).ok_or_else(||err!(EACCES,"CAS_KEYRING_CAPSULE_STATE"))?.validate_canonical(key)?;
                 }
             }
+            for (epoch,access) in &ring.access {
+                access.validate()?;
+                let key=ring.keys.get(epoch).ok_or_else(||err!(EACCES,"CAS_KEYRING_ACCESS_STATE"))?;
+                if !Self::pairs(key,access) {fail!(EACCES,"CAS_KEYRING_ACCESS_STATE");}
+            }
         }
         // Bound the exact escaped body plus conservative fixed sealed metadata
         // against the SAME reader limit, before any sealed-store write.
@@ -127,11 +136,30 @@ impl CasKeyring {
         if key.wrapping_epoch<ring.minimum_wrapping_epoch{fail!(EACCES,"CAS_KEY_AUTHORITY_RETIRED");}
         if let Some(previous)=ring.keys.get(&key.epoch){if !replace{fail!(EALREADY,"CAS_KEY_EPOCH_EXISTS");}if key.wrapping_epoch<=previous.wrapping_epoch{fail!(EACCES,"CAS_KEY_ROTATION_ROLLBACK");}}
         else if replace{fail!(EACCES,"CAS_KEY_NOT_REGISTERED");}
+        // A rewrapped key needs a fresh access envelope; never keep a stale one.
+        ring.access.remove(&key.epoch);
         ring.keys.insert(key.epoch,key);Ok(())
+    }
+    /// An access envelope belongs to exactly one registered admin envelope.
+    fn pairs(key:&WrappedNamespaceKey,access:&WrappedNamespaceKey)->bool {
+        access.namespace==key.namespace&&access.epoch==key.epoch&&access.wrapping_epoch==key.wrapping_epoch&&access.envelope_hex!=key.envelope_hex
+    }
+    /// Attach the access envelope of the registered admin envelope `key`.
+    pub(crate) fn register_access(&mut self,key:&WrappedNamespaceKey,access:WrappedNamespaceKey)->EnclaveResult<()> {
+        self.verify(key)?;access.validate()?;
+        if !Self::pairs(key,&access) {fail!(EACCES,"CAS_KEYRING_ACCESS_STATE");}
+        let mut state=self.state.clone();
+        let ring=state.namespaces.get_mut(&key.namespace).ok_or_else(||err!(EACCES,"CAS_KEY_NOT_REGISTERED"))?;
+        ring.access.insert(key.epoch,access);self.save(state)
+    }
+    /// The access envelope paired with the registered admin envelope `key`.
+    pub(crate) fn access_for(&self,key:&WrappedNamespaceKey)->EnclaveResult<Option<WrappedNamespaceKey>> {
+        self.verify(key)?;
+        Ok(self.state.namespaces[&key.namespace].access.get(&key.epoch).filter(|access|Self::pairs(key,access)).cloned())
     }
     pub(crate) fn register(&mut self,key:WrappedNamespaceKey,replace:bool)->EnclaveResult<()> {
         self.healthy()?;key.validate()?;let mut state=self.state.clone();let ring=state.namespaces.entry(key.namespace.clone())
-            .or_insert_with(||Ring{minimum_wrapping_epoch:key.wrapping_epoch,keys:BTreeMap::new(),capsule_mode:CapsuleMode::LegacyDirect,capsules:BTreeMap::new()});
+            .or_insert_with(||Ring{minimum_wrapping_epoch:key.wrapping_epoch,keys:BTreeMap::new(),capsule_mode:CapsuleMode::LegacyDirect,capsules:BTreeMap::new(),access:BTreeMap::new()});
         if ring.capsule_mode==CapsuleMode::Required {fail!(EACCES,"CAS_KEYRING_CAPSULE_REQUIRED");}
         Self::insert_key(ring,key,replace)?;self.save(state)
     }
@@ -141,7 +169,7 @@ impl CasKeyring {
     pub(crate) fn register_with_capsule(&mut self,key:WrappedNamespaceKey,capsule:NamespaceKekCapsule,replace:bool)->EnclaveResult<()> {
         self.healthy()?;key.validate()?;capsule.validate_canonical(&key)?;
         let mut state=self.state.clone();let ring=state.namespaces.entry(key.namespace.clone())
-            .or_insert_with(||Ring{minimum_wrapping_epoch:key.wrapping_epoch,keys:BTreeMap::new(),capsule_mode:CapsuleMode::Required,capsules:BTreeMap::new()});
+            .or_insert_with(||Ring{minimum_wrapping_epoch:key.wrapping_epoch,keys:BTreeMap::new(),capsule_mode:CapsuleMode::Required,capsules:BTreeMap::new(),access:BTreeMap::new()});
         if ring.capsule_mode!=CapsuleMode::Required {fail!(EACCES,"NAMESPACE_BACKUP_MIGRATION_REQUIRED");}
         let epoch=key.epoch;Self::insert_key(ring,key,replace)?;ring.capsules.insert(epoch,capsule);self.save(state)
     }
@@ -171,6 +199,25 @@ mod tests {
     use super::*;
     fn wrapped(epoch:u64,wrapping:u64)->WrappedNamespaceKey {WrappedNamespaceKey{namespace:"models".into(),epoch,wrapping_epoch:wrapping,envelope_hex:"00".repeat(72)}}
     #[test]
+    fn access_envelopes_pair_with_one_admin_envelope_and_rotation_drops_them() {
+        let mut ring=CasKeyring::open(None).unwrap();
+        let admin=wrapped(1,1);ring.register(admin.clone(),false).unwrap();
+        let mut access=wrapped(1,1);access.envelope_hex="11".repeat(72);
+        assert_eq!(ring.access_for(&admin).unwrap(),None);
+        // Mismatched epoch, or the admin envelope itself, refuses.
+        let mut wrong=access.clone();wrong.wrapping_epoch=2;
+        assert!(ring.register_access(&admin,wrong).unwrap_err().is("CAS_KEYRING_ACCESS_STATE"));
+        assert!(ring.register_access(&admin,admin.clone()).unwrap_err().is("CAS_KEYRING_ACCESS_STATE"));
+        ring.register_access(&admin,access.clone()).unwrap();
+        assert_eq!(ring.access_for(&admin).unwrap(),Some(access));
+        // An unregistered admin envelope gets nothing.
+        let mut stranger=admin.clone();stranger.envelope_hex="22".repeat(72);
+        assert!(ring.access_for(&stranger).is_err());
+        // Rotation (replace) drops the stale access envelope.
+        ring.register(wrapped(1,2),true).unwrap();
+        assert_eq!(ring.access_for(&wrapped(1,2)).unwrap(),None);
+    }
+    #[test]
     fn f38_keyring_offboarding_requires_all_historical_envelopes_and_survives_restart() {
         let directory=std::env::temp_dir().canonicalize().unwrap().join(format!("mc-keyring-{:x}",enclave_core::rng::u64()));std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(),0o700).create(&directory).unwrap();
         {let mut ring=CasKeyring::open(Some(&directory)).unwrap();ring.register(wrapped(1,1),false).unwrap();ring.register(wrapped(2,1),false).unwrap();assert!(ring.advance_floor("models",2).unwrap_err().is("CAS_KEYRING_REWRAP_REQUIRED"));ring.register(wrapped(1,2),true).unwrap();assert!(ring.verify(&wrapped(1,1)).is_err());assert!(ring.advance_floor("models",2).is_err());ring.register(wrapped(2,2),true).unwrap();ring.advance_floor("models",2).unwrap();}
@@ -197,7 +244,7 @@ mod tests {
     fn f38_keyring_legacy_migration_preserves_history_and_never_replays_stale_legacy() {
         use std::os::unix::fs::DirBuilderExt;
         let directory=std::env::temp_dir().canonicalize().unwrap().join(format!("mc-keyring-{:x}",enclave_core::rng::u64()));std::fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
-        let state=RingState{namespaces:BTreeMap::from([("models".into(),Ring{minimum_wrapping_epoch:2,keys:BTreeMap::from([(1,wrapped(1,2)),(2,wrapped(2,2))]),capsule_mode:CapsuleMode::LegacyDirect,capsules:BTreeMap::new()})])};
+        let state=RingState{namespaces:BTreeMap::from([("models".into(),Ring{minimum_wrapping_epoch:2,keys:BTreeMap::from([(1,wrapped(1,2)),(2,wrapped(2,2))]),capsule_mode:CapsuleMode::LegacyDirect,capsules:BTreeMap::new(),access:BTreeMap::new()})])};
         let (mut legacy,_)=SealedStore::open_bounded(&directory,"cas-namespace-keyring",8*1024*1024).unwrap();legacy.save_json(&state).unwrap();drop(legacy);
         let original=std::fs::read(directory.join("cas-namespace-keyring.sealed")).unwrap();let seed=std::fs::read(directory.join("sealing.key")).unwrap();
         {let mut ring=CasKeyring::open(Some(&directory)).unwrap();ring.verify(&wrapped(1,2)).unwrap();ring.verify(&wrapped(2,2)).unwrap();assert!(ring.register(wrapped(3,1),false).is_err());assert!(ring.advance_floor("models",1).is_err());ring.register(wrapped(1,3),true).unwrap();ring.register(wrapped(2,3),true).unwrap();ring.advance_floor("models",3).unwrap();}
@@ -399,7 +446,7 @@ mod capsule_tests {
         let mut candidate=RingState::default();let mut last_valid=None;let mut oversized=None;
         for index in 0..64 {
             let namespace=format!("aggregate-{index:03}-{}","n".repeat(114));assert_eq!(namespace.len(),128);
-            let mut history=Ring{minimum_wrapping_epoch:1,keys:BTreeMap::new(),capsule_mode:CapsuleMode::Required,capsules:BTreeMap::new()};
+            let mut history=Ring{minimum_wrapping_epoch:1,keys:BTreeMap::new(),capsule_mode:CapsuleMode::Required,capsules:BTreeMap::new(),access:BTreeMap::new()};
             for epoch in 1..=64 {let (key,capsule)=fixture.pair(&namespace,epoch,1,&PRIMARY);history.keys.insert(epoch,key);history.capsules.insert(epoch,capsule);}
             candidate.namespaces.insert(namespace,history);
             match CasKeyring::validate(&candidate) {

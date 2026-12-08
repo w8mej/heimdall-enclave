@@ -33,6 +33,12 @@ pub trait HidDevice: std::fmt::Debug {
     fn bind_selected_instance(&mut self) -> EnclaveResult<()> {
         Ok(())
     }
+    /// Before an action that requires a selected USB attachment, make sure
+    /// one is bound for this device. Native handles bind once, at selection,
+    /// and need nothing here; the relay connects and binds lazily (B8).
+    fn ensure_selected_instance(&mut self) -> EnclaveResult<()> {
+        Ok(())
+    }
     /// Original successfully singleton-bound native handle and owner lifetime.
     /// Software, candidate and paired transports cannot supply this capability.
     fn selected_transport_lifetime(

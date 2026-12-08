@@ -6,21 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
 ## [0.8.0] - 2026-09-23
-
 ### Merged PRs
-
 - Perf(dft,matrix): optimize inverse DFT and matrix hot paths (#2113)
 - Perf(ci): speed up slow test-suite tests (#2118)
 - Refactor!: give sumcheck, STIR, WHIR and binary PCS planning, transcript steps and configuration a single owner (#2297)
 
 ## [0.7.0] - 2026-09-04
-
 ## [0.6.0] - 2026-06-11
-
 ### Merged PRs
-
 - Utils: add `log3_strict_usize` (#1444)
 - Guard verifier degree_bits (#1535)
 - Chore: use T::zero_vec(n) instead of vec![T::ZERO; n] (#1633)
@@ -37,15 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chore: update CHANGELOGs (#1785)
 
 ## [0.5.3] - 2026-05-15
-
 ## [0.5.2] - 2026-03-27
-
 ## [0.5.1] - 2026-03-16
-
 ## [0.5.0] - 2026-03-10
-
 ### Merged PRs
-
 - Util: better rect transpose with NEON for 32 bits fields (#1192)
 - Update square.rs (#1261)
 - Fix: deduplicate key lookup logic in LinearMap (#1291)
@@ -53,23 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Util: faster rectangular transposition 64-bit fields (#1332)
 
 ## [0.4.2] - 2026-01-05
-
 ### Merged PRs
-
 - Refactor: add public const `new` and `new_array` for all fields (#1222) (Adrian Hamelink)
 
 ### Authors
-
 - Adrian Hamelink
 
 ## [0.4.1] - 2025-12-18
-
 ### Authors
 
 ## [0.4.0] - 2025-12-12
-
 ### Merged PRs
-
 - Clippy wants us to put things inside of fmt now instead of just extra arguments... (#916) (AngusG)
 - Chore: add descriptions to all sub-crate manifests (#906) (Himess)
 - GCD based inversion for 31 bit fields (#921) (AngusG)
@@ -85,8 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clippy: add match_bool (#1126) (Thomas Coratger)
 
 ### Authors
-
 - AngusG
 - Galoretka
 - Himess
 - Thomas Coratger
+

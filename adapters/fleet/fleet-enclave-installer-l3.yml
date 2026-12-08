@@ -13,10 +13,10 @@ spec:
         # Fleet must verify the configured package digest/signature before this script.
         /usr/sbin/pkgutil --check-signature depot-Enclave-3.0.0.pkg
         /usr/sbin/installer -pkg depot-Enclave-3.0.0.pkg -target /
-        /opt/enterprise/enclave/bin/depot-enclave deploy preflight --profile L3
+        /opt/enterprise/enclave/bin/mcp-enclave deploy preflight --profile L3
         # The package postinstall already ran the canonical L3 installer.
-        /opt/enterprise/enclave/bin/depot-enclave deploy verify --profile L3
-        /opt/enterprise/enclave/bin/depot-enclave deploy healthcheck --profile L3 --json
+        /opt/enterprise/enclave/bin/mcp-enclave deploy verify --profile L3
+        /opt/enterprise/enclave/bin/mcp-enclave deploy healthcheck --profile L3 --json
       post_install_query: |
         SELECT 1 WHERE (SELECT COUNT(*) FROM launchd
           WHERE label IN ('com.enterprise.enclave.supervisor', 'com.enterprise.enclave.cas', 'com.enterprise.enclave.apfs-broker')
@@ -25,4 +25,4 @@ spec:
       uninstall_script: |
         #!/bin/sh
         set -eu
-        /opt/enterprise/enclave/bin/depot-enclave deploy purge --profile L3 --yes
+        /opt/enterprise/enclave/bin/mcp-enclave deploy purge --profile L3 --yes

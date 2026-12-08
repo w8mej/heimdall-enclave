@@ -17,7 +17,7 @@
 
 pub mod cohort;
 pub mod heap;
-/// Daemon entry point (shared by the binary and `depot-enclave __daemon`).
+/// Daemon entry point (shared by the binary and `mcp-enclave __daemon`).
 pub mod entry;
 pub mod quarantine;
 pub mod relation;

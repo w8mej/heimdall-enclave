@@ -9,7 +9,9 @@
 //! chains, checks `log_seq_u64` contiguity and schema constraints, and — given
 //! an off-host / SEP-signed [`ChainAnchor`] — detects tail truncation.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
@@ -405,6 +407,134 @@ fn require_regular_journal(file:&std::fs::File)->EnclaveResult<()> {
     Ok(())
 }
 
+thread_local! {
+    /// Set by a daemon's IPC handler for a supervisor wipe only.
+    static DEFER_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Lines written while deferring, waiting for their full fsync.
+    static DEFERRED: std::cell::RefCell<Vec<(File, Arc<AtomicBool>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Owner decision 2026-12-02 (FS-701 §7.2 "Wipe budgets"): a fan-out wipe
+/// acknowledges once memory is erased, and its audit line is synced right
+/// after the reply. At logout a busy disk held each full fsync past the 1 s
+/// bound. Call this in a daemon's IPC handler for its wipe request only; the
+/// IPC server sends the reply and then runs [`finish_deferred_syncs`]. Lines
+/// are still written before the reply; only their full fsync waits.
+pub fn defer_sync_until_reply() {
+    DEFER_SYNC.with(|d| d.set(true));
+}
+
+type Deferred = Vec<(File, Arc<AtomicBool>)>;
+
+enum SyncJob {
+    Lines(Deferred),
+    #[cfg(test)]
+    Barrier(std::sync::mpsc::SyncSender<()>),
+}
+
+/// One background thread per process runs the deferred fsyncs. They must
+/// not run on the IPC connection thread: at logout a lock wipe and the
+/// console wipe arrive back to back on the same held connection, and the
+/// first one's fsync (over a second on a busy disk) kept the second from
+/// even being read.
+fn syncer() -> Option<&'static std::sync::Mutex<std::sync::mpsc::Sender<SyncJob>>> {
+    static SYNCER: std::sync::OnceLock<Option<std::sync::Mutex<std::sync::mpsc::Sender<SyncJob>>>> = std::sync::OnceLock::new();
+    SYNCER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<SyncJob>();
+        std::thread::Builder::new().name("audit-deferred-sync".into()).spawn(move || {
+            for job in rx {
+                match job {
+                    SyncJob::Lines(lines) => sync_lines(lines),
+                    #[cfg(test)]
+                    SyncJob::Barrier(done) => { let _ = done.send(()); }
+                }
+            }
+        }).ok().map(|_| std::sync::Mutex::new(tx))
+    }).as_ref()
+}
+
+/// Stop deferring on this thread and hand its deferred lines to the sync
+/// thread (inline only if that thread could not start). A failed sync
+/// latches its journal: every later append refuses `AUDIT_WRITE_UNCERTAIN`,
+/// so the daemon admits no audited work until it restarts and reverifies
+/// the journal.
+pub fn finish_deferred_syncs() {
+    DEFER_SYNC.with(|d| d.set(false));
+    let lines = DEFERRED.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    if lines.is_empty() {
+        return;
+    }
+    let unsent = match syncer() {
+        Some(tx) => match tx.lock() {
+            Ok(tx) => tx.send(SyncJob::Lines(lines)).err().map(|e| match e.0 { SyncJob::Lines(l) => l, #[cfg(test)] _ => Vec::new() }),
+            Err(_) => Some(lines),
+        },
+        None => Some(lines),
+    };
+    if let Some(lines) = unsent {
+        sync_lines(lines);
+    }
+}
+
+/// Wait until the sync thread has run everything handed to it so far.
+#[cfg(test)]
+pub(crate) fn wait_for_deferred_syncs() {
+    let (done, wait) = std::sync::mpsc::sync_channel(1);
+    if let Some(tx) = syncer() {
+        tx.lock().unwrap().send(SyncJob::Barrier(done)).unwrap();
+        wait.recv().unwrap();
+    }
+}
+
+fn sync_lines(lines: Deferred) {
+    for (file, failed) in lines {
+        let started = std::time::Instant::now();
+        let synced = sync_deferred(&file, &failed);
+        let took = started.elapsed();
+        if took >= std::time::Duration::from_millis(100) {
+            eprintln!("AUDIT_FSYNC_SLOW ms={} deferred=true", took.as_millis());
+        }
+        if let Err(error) = synced {
+            eprintln!("AUDIT_DEFERRED_FSYNC_FAILED {error}");
+            failed.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn sync_deferred(file: &File, _journal: &Arc<AtomicBool>) -> EnclaveResult<()> {
+    crate::fsutil::full_fsync(file)
+}
+
+/// This thread's deferral state: (deferring, lines awaiting their fsync).
+#[cfg(test)]
+pub(crate) fn deferral_state() -> (bool, usize) {
+    (DEFER_SYNC.with(|d| d.get()), DEFERRED.with(|d| d.borrow().len()))
+}
+
+/// The one journal (by its latch) whose deferred syncs a test slows, and by how much.
+#[cfg(test)]
+pub(crate) static SLOW_DEFERRED_SYNC: std::sync::Mutex<(usize, std::time::Duration)> =
+    std::sync::Mutex::new((0, std::time::Duration::ZERO));
+
+/// The latch's address, which names a journal to the test hooks.
+#[cfg(test)]
+pub(crate) fn test_id(journal: &AuditJournal) -> usize {
+    Arc::as_ptr(&journal.deferred_failed) as usize
+}
+
+/// The one journal (by its latch) whose deferred syncs a test fails.
+#[cfg(test)]
+static FAIL_DEFERRED_SYNC: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
+#[cfg(test)]
+fn sync_deferred(file: &File, journal: &Arc<AtomicBool>) -> EnclaveResult<()> {
+    if *FAIL_DEFERRED_SYNC.lock().unwrap() == Arc::as_ptr(journal) as usize { fail!(EIO, "AUDIT_FSYNC", "injected"); }
+    let (slow, delay) = *SLOW_DEFERRED_SYNC.lock().unwrap();
+    if slow == Arc::as_ptr(journal) as usize { std::thread::sleep(delay); }
+    crate::fsutil::full_fsync(file)
+}
+
 /// Append-only journal file (`O_APPEND`, mode `0640`, `fsync` per line).
 #[derive(Debug)]
 pub struct AuditJournal {
@@ -413,6 +543,8 @@ pub struct AuditJournal {
     // A failed write/fsync may have left a partial or complete line on disk.
     // Do not append again until reopening has verified the actual journal.
     failed: bool,
+    // The same, for a deferred fsync that failed after its reply.
+    deferred_failed: Arc<AtomicBool>,
 }
 
 impl AuditJournal {
@@ -446,6 +578,7 @@ impl AuditJournal {
             path: path.to_owned(),
             chain: AuditChain::resume(daemon, boot_epoch_id, state),
             failed: false,
+            deferred_failed: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -455,7 +588,7 @@ impl AuditJournal {
         rpc_seq_u64: u64,
         payload: Value,
     ) -> EnclaveResult<EnclaveAuditEnvelopeV1> {
-        if self.failed {
+        if self.failed || self.deferred_failed.load(Ordering::SeqCst) {
             fail!(EIO, "AUDIT_WRITE_UNCERTAIN");
         }
         let mut next = self.chain.clone();
@@ -471,7 +604,7 @@ impl AuditJournal {
         rpc_seq_u64: u64,
         payload: Value,
     ) -> EnclaveResult<EnclaveAuditEnvelopeV1> {
-        if self.failed {
+        if self.failed || self.deferred_failed.load(Ordering::SeqCst) {
             fail!(EIO, "AUDIT_WRITE_UNCERTAIN");
         }
         let mut next = self.chain.clone();
@@ -502,7 +635,19 @@ impl AuditJournal {
             require_regular_journal(&f)?;
             f.write_all(&line)
                 .map_err(|e| err!(EIO, "AUDIT_WRITE", "{e}"))?;
-            crate::fsutil::full_fsync(&f).map_err(|e| err!(EIO, "AUDIT_FSYNC", "{e}"))
+            if DEFER_SYNC.with(|d| d.get()) {
+                DEFERRED.with(|d| d.borrow_mut().push((f, self.deferred_failed.clone())));
+                return Ok(());
+            }
+            let synced = std::time::Instant::now();
+            let result = crate::fsutil::full_fsync(&f).map_err(|e| err!(EIO, "AUDIT_FSYNC", "{e}"));
+            // B8.3: wipes acknowledge after their journal line; a slow full
+            // fsync (busy disk, as at logout) can exceed the fan-out bound.
+            let took = synced.elapsed();
+            if took >= std::time::Duration::from_millis(100) {
+                eprintln!("AUDIT_FSYNC_SLOW ms={}", took.as_millis());
+            }
+            result
         })();
         if let Err(error) = result {
             self.failed = true;
@@ -525,6 +670,43 @@ impl AuditJournal {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn journal_at(name: &str) -> (PathBuf, AuditJournal) {
+        let path = std::env::temp_dir().join(format!("{name}-{:x}.jsonl", crate::rng::u64()));
+        let journal = AuditJournal::open(&path, DaemonId::ZkAuditor, crate::seq::new_boot_epoch_id()).unwrap();
+        (path, journal)
+    }
+
+    #[test]
+    fn a_deferred_line_is_written_before_the_reply_and_synced_after() {
+        let (path, mut journal) = journal_at("deferred");
+        defer_sync_until_reply();
+        journal.append(1, json!({"event": "WITNESS_WIPED"})).unwrap();
+        // Written (readable now), its fsync still pending.
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 1);
+        assert_eq!(DEFERRED.with(|d| d.borrow().len()), 1);
+        finish_deferred_syncs();
+        assert_eq!(DEFERRED.with(|d| d.borrow().len()), 0, "handed to the sync thread");
+        wait_for_deferred_syncs();
+        // Deferral ends with the request: the next line syncs inline.
+        journal.append(2, json!({"event": "STATUS"})).unwrap();
+        assert_eq!(DEFERRED.with(|d| d.borrow().len()), 0);
+        verify_journal(&path, None).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_failed_deferred_sync_latches_the_journal() {
+        let (path, mut journal) = journal_at("deferred-fail");
+        defer_sync_until_reply();
+        journal.append(1, json!({"event": "WITNESS_WIPED"})).unwrap();
+        *FAIL_DEFERRED_SYNC.lock().unwrap() = Arc::as_ptr(&journal.deferred_failed) as usize;
+        finish_deferred_syncs();
+        wait_for_deferred_syncs();
+        *FAIL_DEFERRED_SYNC.lock().unwrap() = 0;
+        assert!(journal.append(2, json!({"event": "STATUS"})).unwrap_err().is("AUDIT_WRITE_UNCERTAIN"));
+        std::fs::remove_file(path).unwrap();
+    }
 
     fn build(n: usize) -> (Vec<Vec<u8>>, ChainAnchor) {
         let mut c = AuditChain::new(DaemonId::SwarmSync, crate::seq::new_boot_epoch_id()).unwrap();

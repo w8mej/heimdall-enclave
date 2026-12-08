@@ -133,9 +133,48 @@ impl PeerRateLimiter {
     }
 }
 
+/// Normative per-peer burst (FS-702 §11.8, GAP-59).
+pub const PEER_BURST: f64 = 50.0;
+/// Normative per-peer refill, requests per second (FS-702 §11.8, GAP-59).
+pub const PEER_REFILL_PER_SEC: f64 = 10.0;
+
 impl Default for PeerRateLimiter {
     fn default() -> Self {
-        Self::new(50.0, 10.0) // 50 requests burst, 10 requests/sec refill
+        Self::new(PEER_BURST, PEER_REFILL_PER_SEC)
+    }
+}
+
+/// Client-side margin under the seed's budget. The seed's bucket starts when
+/// the first request arrives, the client's when it is sent, so a later
+/// request with less latency than the first would otherwise find the seed
+/// one token short.
+const CLIENT_BURST: f64 = PEER_BURST - 5.0;
+const CLIENT_REFILL_PER_SEC: f64 = PEER_REFILL_PER_SEC * 0.95;
+
+/// Client side of the same budget: a seed refuses a peer over it with a
+/// padded unavailable frame that is indistinguishable from a missing chunk,
+/// so a conforming client never sends over it. One bucket per seed key for
+/// this process, shared by every reader of that seed; waits for a token,
+/// never past `deadline`.
+pub fn pace_peer_request(peer: &str, deadline: Instant) -> EnclaveResult<()> {
+    static BUDGETS: std::sync::OnceLock<Mutex<HashMap<String, TokenBucket>>> = std::sync::OnceLock::new();
+    let budgets = BUDGETS.get_or_init(|| Mutex::new(HashMap::new()));
+    loop {
+        let wait = {
+            let mut map = budgets.lock().map_err(|_| err!(EIO, "PEER_PACE_LOCK"))?;
+            if map.len() >= 1024 && !map.contains_key(peer) {
+                map.clear();
+            }
+            let bucket = map.entry(peer.to_owned()).or_insert_with(|| TokenBucket::new(CLIENT_BURST, CLIENT_REFILL_PER_SEC));
+            if bucket.try_consume(1.0) {
+                return Ok(());
+            }
+            std::time::Duration::from_secs_f64(((1.0 - bucket.tokens) / CLIENT_REFILL_PER_SEC).max(0.001))
+        };
+        if Instant::now() + wait >= deadline {
+            fail!(ETIMEDOUT, "L2_DEADLINE");
+        }
+        std::thread::sleep(wait);
     }
 }
 
@@ -374,5 +413,53 @@ mod artifact_tests {
         assert!(q.reserve("overflow",u64::MAX,0).is_err());
         assert!(q.reserve("empty",0,1).is_err());
         assert!(q.reserve("empty",0,0).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn client_pacing_never_exceeds_the_seed_budget() {
+        // A real seed limiter judges the paced client: it must accept every request.
+        let seed = PeerRateLimiter::default();
+        let peer = format!("pace-{:x}", enclave_core::rng::u64());
+        let started = Instant::now();
+        for _ in 0..(PEER_BURST as usize + 5) {
+            pace_peer_request(&peer, started + Duration::from_secs(10)).unwrap();
+            seed.check_rate_limit(&peer).unwrap();
+        }
+        // The burst is free; five more need about half a second of refill.
+        let elapsed = started.elapsed();
+        assert!(elapsed >= Duration::from_millis(400), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+    }
+
+    /// The seed's bucket starts when the first request arrives; later
+    /// requests may arrive with less latency. The margin absorbs that skew.
+    #[test]
+    fn client_pacing_survives_a_seed_bucket_that_started_later() {
+        let peer = format!("pace-{:x}", enclave_core::rng::u64());
+        let started = Instant::now();
+        pace_peer_request(&peer, started + Duration::from_secs(20)).unwrap();
+        std::thread::sleep(Duration::from_millis(100)); // first request's latency
+        let seed = PeerRateLimiter::default();
+        seed.check_rate_limit(&peer).unwrap();
+        for _ in 0..(PEER_BURST as usize + 20) {
+            pace_peer_request(&peer, started + Duration::from_secs(20)).unwrap();
+            seed.check_rate_limit(&peer).unwrap();
+        }
+    }
+
+    #[test]
+    fn client_pacing_refuses_rather_than_wait_past_the_deadline() {
+        let peer = format!("pace-{:x}", enclave_core::rng::u64());
+        let deadline = Instant::now() + Duration::from_millis(50);
+        for _ in 0..CLIENT_BURST as usize {
+            pace_peer_request(&peer, deadline).unwrap();
+        }
+        assert!(pace_peer_request(&peer, deadline).unwrap_err().is("L2_DEADLINE"));
     }
 }

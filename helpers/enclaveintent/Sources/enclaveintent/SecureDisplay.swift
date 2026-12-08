@@ -67,8 +67,8 @@ enum HelperWire {
 /// Exact no-plaintext preparation, then one bounded values frame on the same
 /// mutually authenticated connection. This protocol cannot authorize a release.
 enum SecureDisplayProtocol {
-    static let ready = Array("depotMDISP/READY/1\0".utf8)
-    static let shown = Array("depotMDISP/SHOWN/1\0".utf8)
+    static let ready = Array("MCPMDISP/READY/1\0".utf8)
+    static let shown = Array("MCPMDISP/SHOWN/1\0".utf8)
     static func prepareNonce(_ bytes: [UInt8]) throws -> [UInt8] {
         var reader = CBORReader(data: bytes)
         guard case .map(let fields) = try reader.readValue(), reader.offset == bytes.count,

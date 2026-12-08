@@ -232,13 +232,11 @@ pub fn config(stmt: &EpochStatement) -> EpochConfig {
 }
 
 /// Build the HVZK hiding configuration (FS-705 §3.2 / GAP-23).
-/// Deterministic seed helper for tests/benchmarks only; production proving uses
-/// OS CSPRNG entropy via `prove_epoch_private_with_entropy`.
 pub fn hiding_config(stmt: &EpochStatement, seed: u64) -> HidingEpochConfig {
     hiding_config_rngs(
         stmt,
-        ChaCha20Rng::seed_from_u64(seed), // DevSkim: ignore DS148264 (test/benchmark deterministic helper)
-        ChaCha20Rng::seed_from_u64(seed.wrapping_add(0x9e3779b97f4a7c15)), // DevSkim: ignore DS148264 (test/benchmark deterministic helper)
+        ChaCha20Rng::seed_from_u64(seed),
+        ChaCha20Rng::seed_from_u64(seed.wrapping_add(0x9e3779b97f4a7c15)),
         DOMAIN,
     )
 }

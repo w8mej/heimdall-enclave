@@ -380,7 +380,7 @@
   "Enclave.Test.test_peripheral_hotplug_wipe": "a1c559df90770bc5c08b8114195b9dc2caa9d8a7e937d30a0e723a77b71a597f",
   "Enclave.Test.test_pf_dns_blocked": "06981f3c339baf55df04dab078c8678a6dc0c02f8a2e9daf911106164c0efb31",
   "Enclave.Test.test_pf_envoy_allowed": "d24c1978c2b3b39bb6efc08f4f989d2eee29760aca86749fc6493a8c651ed2c3",
-  "Enclave.Test.test_pf_raw_depot_blocked": "33b12c331b9e51b564c63f4c6cecbc0e1339266586c2936c52eea10fd758cd46",
+  "Enclave.Test.test_pf_raw_mcp_blocked": "33b12c331b9e51b564c63f4c6cecbc0e1339266586c2936c52eea10fd758cd46",
   "Enclave.Test.test_pf_wifi_blocked": "d14b6760e6a54563259a31b73055c602c7e36c764917ebc5a9c1746a48f0f99a",
   "Enclave.Test.test_progressive_wire_advances": "4d02d52822a7aa2d7841f7edfd8697946172aa5993af0baaf46cc5f2a6902970",
   "Enclave.Test.test_rate_limiter_consumes": "b1ba1d158e2c345bc29d34e9cd26ff29045e605cbd3ef003594989d54b77ed25",

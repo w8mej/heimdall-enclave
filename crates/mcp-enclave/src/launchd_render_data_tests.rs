@@ -221,3 +221,97 @@ fn actual_protected_layout_and_public_data_projection_render_identical_bytes() {
         assert_eq!(fs::read(path).unwrap(), original[&relative].as_bytes());
     }
 }
+
+fn mlx_layout(mlx_worker: bool) -> Layout {
+    Layout {
+        bin_dir: "/opt/enterprise/enclave/bin".into(),
+        sandbox_dir: "/opt/enterprise/enclave/sandbox".into(),
+        socket_dir: "/var/run/enclave".into(),
+        audit_dir: "/var/log/enclave".into(),
+        state_dir: "/var/db/enclave".into(),
+        profile: "L2".into(),
+        custody_app: "/Library/Application Support/EnterpriseEnclave/EnclaveCustody.app".into(),
+        fido_emulator: false,
+        mlx_worker,
+        custody_authority: None,
+        enterprise_authority: None,
+        deployment: None,
+    }
+}
+
+fn process_limits(plist: &str) -> Vec<&str> {
+    plist
+        .split("<key>NumberOfProcesses</key>")
+        .skip(1)
+        .map(|rest| {
+            rest.trim_start()
+                .trim_start_matches("<integer>")
+                .split('<')
+                .next()
+                .unwrap()
+        })
+        .collect()
+}
+
+/// B8.2 installed-fleet regression: the runner's launchd job capped UID 701
+/// at one process, so the fixture MLX worker could never start
+/// (`MLX_WORKER_SPAWN`) though its sandbox allowed the exec. Only a
+/// fixture layout with the worker may raise the limit, and only UID 701.
+#[test]
+fn only_the_fixture_mlx_runner_may_start_worker_processes() {
+    let with = mlx_layout(true);
+    let without = mlx_layout(false);
+    let runner = format!("{}", MLX_WORKER_PROCESS_LIMIT);
+    assert_eq!(
+        process_limits(&plist(DaemonId::ModelRunner, &with)),
+        [runner.as_str(), runner.as_str()]
+    );
+    assert_eq!(
+        process_limits(&plist(DaemonId::ModelRunner, &without)),
+        ["1", "1"]
+    );
+    for daemon in DaemonId::ALL
+        .into_iter()
+        .filter(|d| *d != DaemonId::ModelRunner)
+    {
+        assert_eq!(
+            process_limits(&plist(daemon, &with)),
+            ["1", "1"],
+            "{daemon:?}"
+        );
+    }
+}
+
+/// B8.2: the runner could start its MLX worker but not kill it (only
+/// `(signal (target self))`), so replacing a bound model hung the runner.
+#[test]
+fn the_fixture_mlx_runner_may_signal_only_its_own_children() {
+    let with = sandbox_profile(DaemonId::ModelRunner, &mlx_layout(true));
+    let without = sandbox_profile(DaemonId::ModelRunner, &mlx_layout(false));
+    assert!(with.contains("(allow signal (target children))"));
+    assert!(!without.contains("(target children)"));
+    for daemon in DaemonId::ALL
+        .into_iter()
+        .filter(|d| *d != DaemonId::ModelRunner)
+    {
+        assert!(
+            !sandbox_profile(daemon, &mlx_layout(true)).contains("(target children)"),
+            "{daemon:?}"
+        );
+    }
+}
+
+/// Owner decision 2026-12-02: every daemon is Adaptive. As Background, the
+/// runner, CAS, runtime and ZK were throttled at logout until each missed
+/// the supervisor's 1 s wipe bound and was killed.
+#[test]
+fn every_daemon_runs_adaptive_so_wipes_are_not_throttled() {
+    let layout = mlx_layout(true);
+    for d in DaemonId::ALL {
+        let rendered = plist(d, &layout);
+        assert!(
+            rendered.contains("<key>ProcessType</key>\n\t<string>Adaptive</string>"),
+            "{d:?}"
+        );
+    }
+}

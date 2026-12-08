@@ -33,6 +33,23 @@ pub struct MetadataRevision {
     expires_at: i64,
 }
 
+impl MetadataRevision {
+    /// A revision as an earlier A3/A4 operation would have left it.
+    #[cfg(test)]
+    pub(crate) fn fixture() -> Self {
+        Self { digest: "0".repeat(64), versions: (1, 1, 1), refreshed_at: 1, expires_at: 2 }
+    }
+    /// Which public fields differ between two observations, for the
+    /// `CUSTODY_METADATA_CHANGED` detail. Digest prefixes, TUF versions and
+    /// times only; no metadata body.
+    pub fn describe_change(site: &str, before: &Option<Self>, after: &Option<Self>) -> String {
+        let show = |r: &Option<Self>| r.as_ref().map_or("none".to_owned(), |r| format!(
+            "digest={} versions={:?} refreshed_at={} expires_at={}",
+            r.digest.get(..12).unwrap_or(&r.digest), r.versions, r.refreshed_at, r.expires_at));
+        format!("site={site} before[{}] after[{}]", show(before), show(after))
+    }
+}
+
 /// Caller-configured local CAS channel. Production pins both kernel UID and
 /// code-signing identity; same-UID fixtures require the explicit dev flag.
 #[derive(Debug, Clone)]
@@ -203,7 +220,11 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();let listener=UnixListener::bind(path).unwrap();
         let worker=std::thread::spawn(move|| {
             let (mut stream,_)=listener.accept().unwrap();
-            stream.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+            // The client may already have refused this server and closed; macOS
+            // then refuses setsockopt (EINVAL) and the read below sees EOF.
+            if let Err(e)=stream.set_read_timeout(Some(std::time::Duration::from_secs(2))) {
+                assert_eq!(e.raw_os_error(),Some(libc::EINVAL),"{e}");
+            }
             assert!(ipc::read_frame(&mut stream).is_err(),"untrusted server must receive no request frame");
         });
         let mut source=CustodyMetadataSource::new(root.0.clone(),false);

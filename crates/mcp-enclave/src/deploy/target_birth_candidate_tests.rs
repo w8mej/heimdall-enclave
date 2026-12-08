@@ -48,7 +48,7 @@ impl Fixture {
             protection,progress,poisoned:false,pending:None,private_load:None};
         state.create_directory(&root,&mut||Vec::new(),&mut Vec::new(),&mut sync).unwrap();
         state.prepare_seeds(&mut||Vec::new(),&mut sync).unwrap();
-        let mut payloads=BTreeMap::from([(PathBuf::from("bin/depot-enclave"),b"software byte fixture".to_vec()),
+        let mut payloads=BTreeMap::from([(PathBuf::from("bin/mcp-enclave"),b"software byte fixture".to_vec()),
             (PathBuf::from("codesign-pins.json"),b"unadmitted pin byte fixture".to_vec())]);
         // Discover the actual production required set through its real parser,
         // rather than reproducing the packaging map in a test.
@@ -101,7 +101,7 @@ fn required_package_and_exact_descriptor_inventory_target_bindings_precede_views
 }
 #[test]
 fn missing_held_original_and_extra_staged_inode_cannot_be_adopted_from_paths() {
-    let mut f=Fixture::new();let path=f.state.plan.target.layout.staging_root.join("bin/depot-enclave");
+    let mut f=Fixture::new();let path=f.state.plan.target.layout.staging_root.join("bin/mcp-enclave");
     f.state.files.remove(&path);assert!(path.exists());
     denied(staged_views(&f.state,&f.plan),"BIRTH_CANDIDATE_ORIGINAL_SOURCE_REQUIRED");
     let mut f=Fixture::new();let path=f.state.plan.target.layout.staging_root.join("unrequested-extra");
@@ -115,7 +115,7 @@ fn exact_size_digest_and_actual_readonly_descriptor_flags_are_required() {
     let mut f=Fixture::new();f.plan.copies[0].sha256="00".repeat(32);
     denied(staged_views(&f.state,&f.plan),"BIRTH_CANDIDATE_SOURCE_BINDING");
     for lie_about_flags in [false,true] {
-        let mut f=Fixture::new();let path=f.state.plan.target.layout.staging_root.join("bin/depot-enclave");
+        let mut f=Fixture::new();let path=f.state.plan.target.layout.staging_root.join("bin/mcp-enclave");
         // Negative private fixture only: reopen same own inode writable to
         // prove metadata/content equality cannot replace readonly admission.
         let writable=std::fs::OpenOptions::new().read(true).write(true)
@@ -127,7 +127,7 @@ fn exact_size_digest_and_actual_readonly_descriptor_flags_are_required() {
 }
 #[test]
 fn same_content_named_replacement_never_replaces_retained_original_identity() {
-    let f=Fixture::new();let path=f.state.plan.target.layout.staging_root.join("bin/depot-enclave");
+    let f=Fixture::new();let path=f.state.plan.target.layout.staging_root.join("bin/mcp-enclave");
     let bytes=std::fs::read(&path).unwrap();let original=f.state.files[&path].file.metadata().unwrap();
     let replacement=path.with_extension("replacement");std::fs::write(&replacement,&bytes).unwrap();
     std::fs::set_permissions(&replacement,std::fs::Permissions::from_mode(0o600)).unwrap();std::fs::rename(&replacement,&path).unwrap();

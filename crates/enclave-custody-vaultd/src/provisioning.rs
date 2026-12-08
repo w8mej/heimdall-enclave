@@ -258,7 +258,11 @@ impl CustodyProvisioning {
         if paths.len() != 1 || args.extra.iter().any(|(key, _)| LEGACY_AUTHORITY_ARGUMENTS.contains(&key.as_str())) {
             fail!(EACCES, "CUSTODY_PROVISIONING_MIXED_ARGUMENTS");
         }
-        if args.dev_same_uid || args.simulated_hardware || args.get("yubikey-transport").is_some_and(|value| value != "hid") {
+        // The physical key, directly or through the console-session relay (B8);
+        // never the emulator or an unparsed transport.
+        let physical = |value: &str| matches!(crate::ctap::transport::Transport::parse(value),
+            Ok(crate::ctap::transport::Transport::Hid | crate::ctap::transport::Transport::Relay(_)));
+        if args.dev_same_uid || args.simulated_hardware || args.get("yubikey-transport").is_some_and(|value| !physical(value)) {
             fail!(EACCES, "CUSTODY_PROVISIONING_NATIVE_REQUIRED");
         }
         Self::load(Path::new(&paths[0].1), args.profile, now).map(Some)

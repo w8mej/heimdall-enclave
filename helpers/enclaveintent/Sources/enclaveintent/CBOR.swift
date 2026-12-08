@@ -264,6 +264,8 @@ public enum BiometricOutcome: Equatable {
     case timedOut
     case occluded
     case reportSuspicious
+    /// The console session is locked: no prompt can be shown.
+    case screenLocked
 
     public func encode() -> [UInt8] {
         switch self {
@@ -275,6 +277,8 @@ public enum BiometricOutcome: Equatable {
             return CBOREncoder.encodeText("Occluded")
         case .reportSuspicious:
             return CBOREncoder.encodeText("ReportSuspicious")
+        case .screenLocked:
+            return CBOREncoder.encodeText("ScreenLocked")
         case .approved(let sepSignature, let visibleAtNs, let approvedAtNs, let enrolledPubkey, let enrolledBlob):
             var out = [UInt8]()
             out.append(0xa1) // map of 1

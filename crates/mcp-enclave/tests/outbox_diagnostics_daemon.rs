@@ -1,4 +1,4 @@
-//! PROPOSAL ONLY: copy to depot-enclave/tests/outbox_diagnostics_daemon.rs.
+//! PROPOSAL ONLY: copy to mcp-enclave/tests/outbox_diagnostics_daemon.rs.
 //! Existing generic client and request strings compile on the predecessor.
 //! An old IPC_DECODE is a missing-endpoint capability failure, never evidence
 //! that the old fixed-path health scanner actually reported healthy.
@@ -13,7 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use enclave_core::{daemon::DaemonId, ipc::{self, Client}, profile::Profile};
-use depot_enclave::ctl::Env;
+use mcp_enclave::ctl::Env;
 use serde_json::{json, Value};
 
 struct Directory(PathBuf);
@@ -50,7 +50,7 @@ impl Fixture {
         let env = Env::dev(&directory.0, Profile::L1);
         let store = directory.0.join("store");
         let queue = store.join("ohttp-outbox");
-        let child = Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+        let child = Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
             .args(["__daemon", "702", "--dev-same-uid", "--simulated-hardware", "--profile", "L1", "--socket-dir"])
             .arg(&env.socket_dir).arg("--store-dir").arg(&store)
             .arg("--audit-dir").arg(&env.audit_dir)

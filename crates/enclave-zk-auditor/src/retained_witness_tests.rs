@@ -12,10 +12,7 @@ impl Directory {
         // Owned private fixture beneath the platform temporary directory.
         let root = std::env::temp_dir().canonicalize().unwrap();
         let path = root.join(format!("retained-witness-{:x}", enclave_core::rng::u64()));
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&path)
-            .unwrap();
+        std::fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
         Self(path)
     }
 }
@@ -42,11 +39,7 @@ impl Peers for CachePeers {
     fn fetch_witness(&self, _: &str, _: u64, _: u64) -> EnclaveResult<(Vec<WitnessFold>, u64)> {
         if let Some((entered, resume)) = &self.pause_fetch {
             entered.send(()).unwrap();
-            resume
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap();
+            resume.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
         }
         Ok((Vec::new(), 8))
     }
@@ -75,11 +68,7 @@ fn root() -> PeerCredentials {
 }
 
 fn unauthorized() -> PeerCredentials {
-    let uid = if enclave_core::ipc::geteuid() == 703 {
-        704
-    } else {
-        703
-    };
+    let uid = if enclave_core::ipc::geteuid() == 703 { 704 } else { 703 };
     PeerCredentials::local(uid, 0)
 }
 
@@ -93,18 +82,9 @@ fn fold(slot: u64, bytes: &[u8]) -> WitnessFold {
 }
 
 fn seed(service: &ZkService, epoch: &str) {
-    service
-        .ingest_witnesses(epoch, vec![fold(7, b"retained-private-fixture")])
-        .unwrap();
+    service.ingest_witnesses(epoch, vec![fold(7, b"retained-private-fixture")]).unwrap();
     assert!(matches!(
-        service
-            .handle(
-                &root(),
-                ZkRequest::DeferWitness {
-                    witness: ByteBuf::from(vec![9; 37])
-                }
-            )
-            .unwrap(),
+        service.handle(&root(), ZkRequest::DeferWitness { witness: ByteBuf::from(vec![9; 37]) }).unwrap(),
         ZkResponse::Ok
     ));
 }
@@ -115,18 +95,12 @@ fn assert_empty(service: &ZkService) {
     assert_eq!(state.thermal.bytes(), 0);
 }
 
-fn assert_cached_bytes(
-    cache: &crate::retained::RetainedWitnessCache,
-    epoch: &str,
-    expected: &[u8],
-) {
+fn assert_cached_bytes(cache: &crate::retained::RetainedWitnessCache, epoch: &str, expected: &[u8]) {
     let (mut folds, lease) = cache.snapshot_range(epoch, 7, 7).unwrap().into_parts();
     assert_eq!(folds.len(), 1);
     assert_eq!(folds[0].scrubbed, expected);
     for fold in &mut folds {
-        fold.scrubbed.zeroize();
-        fold.c_raw.zeroize();
-        fold.h_ingress_mac.zeroize();
+        fold.scrubbed.zeroize(); fold.c_raw.zeroize(); fold.h_ingress_mac.zeroize();
     }
     drop(folds); // Release the clone allocations before their registered lease.
     drop(lease);
@@ -134,41 +108,24 @@ fn assert_cached_bytes(
 
 fn assert_retained(service: &ZkService, epoch: &str) {
     let state = service.lock().unwrap();
-    assert_cached_bytes(
-        &state.streamed_witnesses,
-        epoch,
-        b"retained-private-fixture",
-    );
+    assert_cached_bytes(&state.streamed_witnesses, epoch, b"retained-private-fixture");
     assert_eq!(state.thermal.bytes(), 37);
 }
 
 fn fault(kind: FaultKind, fault_addr: u64, at_ms: u64) -> FaultReport {
-    FaultReport {
-        kind,
-        fault_addr,
-        at_ms,
-    }
+    FaultReport { kind, fault_addr, at_ms }
 }
 
 fn released_slot(directory: &Directory, epoch: &str) {
     let daemon = DaemonId::CustodyVault;
-    let path = directory
-        .0
-        .join("logs")
-        .join(daemon.dir_name())
+    let path = directory.0.join("logs").join(daemon.dir_name())
         .join(format!("{}-audit.jsonl", daemon.plist_suffix()));
-    AuditJournal::open(&path, daemon, enclave_core::seq::new_boot_epoch_id())
-        .unwrap()
-        .append_at(epoch, 7, json!({"event":"SCRUB_TEXT","slot":7}))
-        .unwrap();
+    AuditJournal::open(&path, daemon, enclave_core::seq::new_boot_epoch_id()).unwrap()
+        .append_at(epoch, 7, json!({"event":"SCRUB_TEXT","slot":7})).unwrap();
 }
 
 fn request(epoch: &str) -> ProveEpochRequest {
-    ProveEpochRequest {
-        boot_epoch_id: epoch.into(),
-        s_start: 7,
-        s_end: 7,
-    }
+    ProveEpochRequest { boot_epoch_id: epoch.into(), s_start: 7, s_end: 7 }
 }
 
 #[test]
@@ -177,16 +134,8 @@ fn retained_wipe_clears_all_epochs_preserves_progress_and_journals_repeated_wipe
     let epoch = enclave_core::seq::new_boot_epoch_id();
     let other = enclave_core::seq::new_boot_epoch_id();
     seed(&service, &epoch);
-    service
-        .ingest_witnesses(
-            &other,
-            vec![fold(2, b"second-epoch"), fold(3, b"third-slot")],
-        )
-        .unwrap();
-    let anchor = enclave_core::audit::ChainAnchor {
-        entries: 4,
-        tip_blake3: [4; 32],
-    };
+    service.ingest_witnesses(&other, vec![fold(2, b"second-epoch"), fold(3, b"third-slot")]).unwrap();
+    let anchor = enclave_core::audit::ChainAnchor { entries: 4, tip_blake3: [4; 32] };
     {
         let mut state = service.lock().unwrap();
         state.anchors.insert(703, anchor);
@@ -195,10 +144,7 @@ fn retained_wipe_clears_all_epochs_preserves_progress_and_journals_repeated_wipe
         state.egress_streams.insert([6; 32], 9);
     }
     for _ in 0..2 {
-        assert!(matches!(
-            service.handle(&root(), ZkRequest::Wipe).unwrap(),
-            ZkResponse::Ok
-        ));
+        assert!(matches!(service.handle(&root(), ZkRequest::Wipe).unwrap(), ZkResponse::Ok));
         assert_empty(&service);
     }
     {
@@ -217,15 +163,9 @@ fn retained_wipe_clears_all_epochs_preserves_progress_and_journals_repeated_wipe
         assert_eq!(state.egress_streams[&[6; 32]], 9);
     }
     let path = directory.0.join("auditor.jsonl");
-    assert_eq!(
-        enclave_core::audit::verify_journal(&path, None)
-            .unwrap()
-            .entries,
-        2
-    );
+    assert_eq!(enclave_core::audit::verify_journal(&path, None).unwrap().entries, 2);
     for line in std::fs::read_to_string(path).unwrap().lines() {
-        let envelope: enclave_core::audit::EnclaveAuditEnvelopeV1 =
-            serde_json::from_str(line).unwrap();
+        let envelope: enclave_core::audit::EnclaveAuditEnvelopeV1 = serde_json::from_str(line).unwrap();
         assert_eq!(envelope.payload["event"], "WITNESS_WIPED");
     }
 }
@@ -235,16 +175,10 @@ fn retained_unauthorized_wipe_and_fault_preserve_cache_and_thermal() {
     let (directory, service) = fixture(CachePeers { pause_fetch: None });
     let epoch = enclave_core::seq::new_boot_epoch_id();
     seed(&service, &epoch);
-    assert!(service
-        .handle(&unauthorized(), ZkRequest::Wipe)
-        .unwrap_err()
-        .is("WIPE_PEER_REJECTED"));
+    assert!(service.handle(&unauthorized(), ZkRequest::Wipe).unwrap_err().is("WIPE_PEER_REJECTED"));
     assert_retained(&service, &epoch);
     let report = fault(FaultKind::HeapTag, 0x10000, 1_000);
-    assert!(service
-        .handle(&unauthorized(), ZkRequest::ReportFault(report))
-        .unwrap_err()
-        .is("FAULT_REPORTER_REJECTED"));
+    assert!(service.handle(&unauthorized(), ZkRequest::ReportFault(report)).unwrap_err().is("FAULT_REPORTER_REJECTED"));
     assert_retained(&service, &epoch);
     assert!(!directory.0.join("auditor.jsonl").exists());
 }
@@ -256,9 +190,7 @@ fn retained_later_derivation_cannot_reuse_prewipe_streamed_fold() {
     released_slot(&directory, &epoch);
     seed(&service, &epoch);
     let derived = service.derive_chunks(&request(&epoch)).unwrap();
-    assert!(
-        matches!(&derived.chunks[0].0[0], Derived::Fold { seq: 7, scrubbed, .. } if scrubbed == b"retained-private-fixture")
-    );
+    assert!(matches!(&derived.chunks[0].0[0], Derived::Fold { seq: 7, scrubbed, .. } if scrubbed == b"retained-private-fixture"));
     drop(derived); // This case intentionally holds no in-flight pre-wipe clone.
     service.handle(&root(), ZkRequest::Wipe).unwrap();
     let derived = service.derive_chunks(&request(&epoch)).unwrap();
@@ -273,10 +205,7 @@ fn retained_every_authorized_fault_response_wipes_both_stores() {
     let epoch = enclave_core::seq::new_boot_epoch_id();
     for (report, expected) in [
         (fault(FaultKind::Segv, 8, 1_000), Response::RestartThrottled),
-        (
-            fault(FaultKind::HeapTag, 0x10000, 2_000),
-            Response::StrikeDelayRespawn,
-        ),
+        (fault(FaultKind::HeapTag, 0x10000, 2_000), Response::StrikeDelayRespawn),
         (fault(FaultKind::Pac, 0x10000, 3_000), Response::Latched),
     ] {
         seed(&service, &epoch);
@@ -294,12 +223,7 @@ fn retained_fault_persistence_failure_still_wipes_before_returning_error() {
     let sealed = directory.0.join("state/quarantine.sealed");
     std::fs::remove_file(&sealed).unwrap();
     std::fs::create_dir(&sealed).unwrap(); // Deterministic rename failure, including when tests run as root.
-    assert!(service
-        .handle(
-            &root(),
-            ZkRequest::ReportFault(fault(FaultKind::HeapTag, 0x10000, 1_000))
-        )
-        .is_err());
+    assert!(service.handle(&root(), ZkRequest::ReportFault(fault(FaultKind::HeapTag, 0x10000, 1_000))).is_err());
     assert_empty(&service);
     assert!(!directory.0.join("auditor.jsonl").exists());
 }
@@ -309,28 +233,15 @@ fn retained_clear_state_can_replace_and_refill_but_latch_refuses_ingestion() {
     let (_directory, service) = fixture(CachePeers { pause_fetch: None });
     let epoch = enclave_core::seq::new_boot_epoch_id();
     seed(&service, &epoch);
-    service
-        .ingest_witnesses(&epoch, vec![fold(7, b"replacement")])
-        .unwrap();
-    assert_cached_bytes(
-        &service.lock().unwrap().streamed_witnesses,
-        &epoch,
-        b"replacement",
-    );
+    service.ingest_witnesses(&epoch, vec![fold(7, b"replacement")]).unwrap();
+    assert_cached_bytes(&service.lock().unwrap().streamed_witnesses, &epoch, b"replacement");
     service.handle(&root(), ZkRequest::Wipe).unwrap();
     seed(&service, &epoch); // Wipe is a cache purge, not a permanent intake latch.
     assert_retained(&service, &epoch);
     for at in [1_000, 2_000] {
-        service
-            .handle(
-                &root(),
-                ZkRequest::ReportFault(fault(FaultKind::HeapTag, 0x10000, at)),
-            )
-            .unwrap();
+        service.handle(&root(), ZkRequest::ReportFault(fault(FaultKind::HeapTag, 0x10000, at))).unwrap();
     }
-    let error = service
-        .ingest_witnesses(&epoch, vec![fold(7, b"must-not-refill")])
-        .unwrap_err();
+    let error = service.ingest_witnesses(&epoch, vec![fold(7, b"must-not-refill")]).unwrap_err();
     assert!(error.is("HARDWARE_INTEGRITY_QUARANTINE"));
     assert_empty(&service);
 }
@@ -339,9 +250,7 @@ fn retained_clear_state_can_replace_and_refill_but_latch_refuses_ingestion() {
 fn retained_concurrent_derive_started_before_wipe_cannot_lookup_cleared_cache() {
     let (entered_tx, entered_rx) = mpsc::sync_channel(1);
     let (resume_tx, resume_rx) = mpsc::sync_channel(1);
-    let peers = CachePeers {
-        pause_fetch: Some((entered_tx, Mutex::new(resume_rx))),
-    };
+    let peers = CachePeers { pause_fetch: Some((entered_tx, Mutex::new(resume_rx))) };
     let (directory, service) = fixture(peers);
     let epoch = enclave_core::seq::new_boot_epoch_id();
     released_slot(&directory, &epoch);
@@ -366,36 +275,17 @@ fn retained_witness_dispatch_acknowledges_only_successful_ingestion() {
     use crate::witness::{dispatch_witness_request, WitnessChannelRequest, WitnessChannelResponse};
     let (_directory, service) = fixture(CachePeers { pause_fetch: None });
     let epoch = enclave_core::seq::new_boot_epoch_id();
-    let response = dispatch_witness_request(
-        &service,
-        WitnessChannelRequest::StreamWitness {
-            boot_epoch_id: epoch.clone(),
-            folds: vec![fold(7, b"accepted-ingress")],
-        },
-    )
-    .unwrap();
+    let response = dispatch_witness_request(&service, WitnessChannelRequest::StreamWitness {
+        boot_epoch_id: epoch.clone(), folds: vec![fold(7, b"accepted-ingress")],
+    }).unwrap();
     assert_eq!(response, WitnessChannelResponse::Ack);
-    assert_cached_bytes(
-        &service.lock().unwrap().streamed_witnesses,
-        &epoch,
-        b"accepted-ingress",
-    );
+    assert_cached_bytes(&service.lock().unwrap().streamed_witnesses, &epoch, b"accepted-ingress");
     for at in [1_000, 2_000] {
-        service
-            .handle(
-                &root(),
-                ZkRequest::ReportFault(fault(FaultKind::HeapTag, 0x10000, at)),
-            )
-            .unwrap();
+        service.handle(&root(), ZkRequest::ReportFault(fault(FaultKind::HeapTag, 0x10000, at))).unwrap();
     }
-    let error = dispatch_witness_request(
-        &service,
-        WitnessChannelRequest::StreamWitness {
-            boot_epoch_id: epoch,
-            folds: vec![fold(7, b"refused-ingress")],
-        },
-    )
-    .unwrap_err();
+    let error = dispatch_witness_request(&service, WitnessChannelRequest::StreamWitness {
+        boot_epoch_id: epoch, folds: vec![fold(7, b"refused-ingress")],
+    }).unwrap_err();
     assert!(error.is("HARDWARE_INTEGRITY_QUARANTINE"));
     assert_empty(&service);
     // The actual authenticated listener closes on this dispatch error before
@@ -421,10 +311,7 @@ fn retained_explicit_wipe_erases_initialized_live_and_spare_capacity() {
     let allocations = [
         (retained.0.scrubbed.as_ptr(), retained.0.scrubbed.capacity()),
         (retained.0.c_raw.as_ptr(), retained.0.c_raw.capacity()),
-        (
-            retained.0.h_ingress_mac.as_ptr(),
-            retained.0.h_ingress_mac.capacity(),
-        ),
+        (retained.0.h_ingress_mac.as_ptr(), retained.0.h_ingress_mac.capacity()),
     ];
     assert!(allocations[0].1 > retained.0.scrubbed.len());
     assert!(allocations[1].1 > retained.0.c_raw.len());
@@ -438,25 +325,16 @@ fn retained_explicit_wipe_erases_initialized_live_and_spare_capacity() {
     let after = [
         (retained.0.scrubbed.as_ptr(), retained.0.scrubbed.capacity()),
         (retained.0.c_raw.as_ptr(), retained.0.c_raw.capacity()),
-        (
-            retained.0.h_ingress_mac.as_ptr(),
-            retained.0.h_ingress_mac.capacity(),
-        ),
+        (retained.0.h_ingress_mac.as_ptr(), retained.0.h_ingress_mac.capacity()),
     ];
-    assert_eq!(
-        allocations, after,
-        "wipe must retain these live allocations until their owner is dropped"
-    );
+    assert_eq!(allocations, after, "wipe must retain these live allocations until their owner is dropped");
     for (pointer, capacity) in after {
         // SAFETY: each allocation is still owned by `retained`, these fresh
         // post-wipe pointers retain its unchanged capacity, and every byte was
         // initialized above. No owner mutation occurs during this shared read
         // and none is after free.
         let bytes = unsafe { std::slice::from_raw_parts(pointer, capacity) };
-        assert!(
-            bytes.iter().all(|byte| *byte == 0),
-            "retained or spare witness byte survived wipe"
-        );
+        assert!(bytes.iter().all(|byte| *byte == 0), "retained or spare witness byte survived wipe");
     }
     // Drop calls this same wipe method again; no access occurs after Drop.
 }

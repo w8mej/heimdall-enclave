@@ -1,6 +1,6 @@
-//! `depot-enclave` — operator CLI.
+//! `mcp-enclave` — operator CLI.
 
-// Also covers the UID 705 entry reached through `depot-enclave __daemon`.
+// Also covers the UID 705 entry reached through `mcp-enclave __daemon`.
 #[global_allocator]
 static HEAP: enclave_zk_auditor::heap::WipingAllocator =
     enclave_zk_auditor::heap::WipingAllocator(std::alloc::System);
@@ -11,11 +11,11 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use enclave_core::profile::Profile;
 use enclave_model_runnerd::manifest::ExecutionClass;
-use depot_enclave::ctl::{self, AdmitInput, Env};
+use mcp_enclave::ctl::{self, AdmitInput, Env};
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "depot-enclave",
+    name = "mcp-enclave",
     version,
     about = "depot enclave operator CLI (UIDs 701–705)"
 )]
@@ -149,7 +149,7 @@ enum Cmd {
     /// Enterprise MDM fleet deployment and orchestration (FS-706).
     Deploy {
         #[command(subcommand)]
-        verb: depot_enclave::deploy::DeployVerb,
+        verb: mcp_enclave::deploy::DeployVerb,
         /// Model target slug for hydration.
         #[arg(long, global = true)]
         target: Option<String>,
@@ -198,6 +198,9 @@ enum Cmd {
         #[command(subcommand)]
         op: CryptoOp,
     },
+    /// Internal: the L2 dev fleet's model seed (`dev_seed`), until killed.
+    #[command(name = "__dev-seed", hide = true)]
+    DevSeed { state_dir: PathBuf },
     /// Internal: run a daemon entry point in this process.
     #[command(name = "__daemon", hide = true)]
     Embedded {
@@ -276,6 +279,10 @@ enum DaemonOp {
     StopBroker,
     /// Status, RSS and budget check (non-zero exit if unhealthy).
     Status,
+    /// Diagnostic (root): send a sleep wipe to all five daemons over fresh,
+    /// verified connections, without the fan-out bound or kill on miss, and
+    /// print each daemon's request-to-acknowledgement time.
+    WipeProbe,
 }
 
 #[derive(Subcommand, Debug)]
@@ -322,6 +329,16 @@ enum TufOp {
         #[command(subcommand)]
         op: VkOp,
     },
+    /// Receiver rollup authority target (F81): fixture anchor and publish.
+    RollupTrust {
+        #[command(subcommand)]
+        op: RollupTrustOp,
+    },
+    /// Fixture custody and enterprise authority for an installed L2 fleet (B8).
+    CustodyFixture {
+        #[command(subcommand)]
+        op: CustodyFixtureOp,
+    },
     /// Re-sign repository metadata with TUF canonical JSON (GAP-31).
     MigrateCanonical {
         /// Key seeds file (default: .enclave-local/tuf-keys/keys.json).
@@ -352,6 +369,140 @@ enum PolicyOp {
         /// Path to .cedar policies file.
         #[arg(long)]
         policies: Option<PathBuf>,
+        /// Key seeds file.
+        #[arg(long)]
+        keys: Option<PathBuf>,
+        /// Repository directory.
+        #[arg(long)]
+        repo: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum CustodyFixtureOp {
+    /// Generate or reuse the fixture issuers, publish the custody targets and
+    /// stage the installed authority files.
+    Prepare {
+        /// Builder-private directory of fixture issuer keys.
+        #[arg(long, default_value = ".enclave-local/custody-fixture")]
+        authority_dir: PathBuf,
+        /// Key seeds file.
+        #[arg(long, default_value = ".enclave-local/tuf-keys/keys.json")]
+        keys: PathBuf,
+        /// Repository directory.
+        #[arg(long, default_value = ".enclave-local/dist/tuf/repo")]
+        repo: PathBuf,
+        /// Model AAGUID of the key to enroll (hex, dashes allowed).
+        #[arg(long)]
+        aaguid: String,
+        /// Installed support directory the custody manifest names.
+        #[arg(long, default_value = "/Library/Application Support/EnterpriseEnclave")]
+        support_root: PathBuf,
+        /// Output staging directory (must not exist).
+        #[arg(long)]
+        stage: PathBuf,
+    },
+    /// Re-sign the enterprise policy (24 h maximum) and stage it alone.
+    RenewEnterprise {
+        /// Builder-private directory of fixture issuer keys.
+        #[arg(long, default_value = ".enclave-local/custody-fixture")]
+        authority_dir: PathBuf,
+        /// Output staging directory.
+        #[arg(long)]
+        stage: PathBuf,
+    },
+    /// Countersign `vault enrollment-begin` pending evidence as the fixture
+    /// inventory issuer, for `vault enrollment-activate`.
+    Receipt {
+        /// Builder-private directory of fixture issuer keys.
+        #[arg(long, default_value = ".enclave-local/custody-fixture")]
+        authority_dir: PathBuf,
+        /// Pending evidence file written by `vault enrollment-begin`.
+        #[arg(long)]
+        pending: PathBuf,
+        /// Receipt output path (must not exist).
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Recover the exact fixture asset policy an enrollment is bound to, from
+    /// the pending evidence's policy digest, after a rebuild replaced it.
+    RestorePolicy {
+        /// Builder-private directory of fixture issuer keys.
+        #[arg(long, default_value = ".enclave-local/custody-fixture")]
+        authority_dir: PathBuf,
+        /// Model AAGUID the policy names (hex, dashes allowed).
+        #[arg(long)]
+        aaguid: String,
+        /// Policy digest (hex SHA-256, from the pending evidence).
+        #[arg(long)]
+        digest: String,
+        /// Policy revision.
+        #[arg(long)]
+        revision: u64,
+        /// Earliest issue time to try (unix seconds).
+        #[arg(long)]
+        from: i64,
+        /// Latest issue time to try (unix seconds).
+        #[arg(long)]
+        to: i64,
+    },
+    /// B8.2: create (or reuse) the fixture model seeds and write the `l2`
+    /// distribution config the build signs (depot_FIXTURE_DISTRIBUTION_CONFIG).
+    SeedConfig {
+        /// Builder-private directory of fixture issuer keys.
+        #[arg(long, default_value = ".enclave-local/custody-fixture")]
+        authority_dir: PathBuf,
+        /// Distribution config output.
+        #[arg(long, default_value = ".enclave-local/fixture-distribution-v1.json")]
+        out: PathBuf,
+    },
+    /// B8.2, as root on the installed host: installed custody wraps the
+    /// fixture `models` namespace key (one A4 ceremony).
+    NamespaceKey {
+        /// Builder-private directory of fixture issuer keys.
+        #[arg(long, default_value = ".enclave-local/custody-fixture")]
+        authority_dir: PathBuf,
+    },
+    /// B8.2: encrypt one model to the fixture seeds and sign its target and
+    /// finalized manifest into a staged repository copy.
+    PublishModel {
+        /// Builder-private directory of fixture issuer keys.
+        #[arg(long, default_value = ".enclave-local/custody-fixture")]
+        authority_dir: PathBuf,
+        /// Key seeds file.
+        #[arg(long, default_value = ".enclave-local/tuf-keys/keys.json")]
+        keys: PathBuf,
+        /// Staged repository copy to sign into.
+        #[arg(long)]
+        repo: PathBuf,
+        /// Staged files for CAS's store.
+        #[arg(long)]
+        store: PathBuf,
+        /// ExecutionClass (name or 0–6).
+        #[arg(long)]
+        class: String,
+        /// Publisher manifest.
+        #[arg(long)]
+        manifest: PathBuf,
+        /// Weights file.
+        #[arg(long)]
+        weights: PathBuf,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum RollupTrustOp {
+    /// Open-or-create a fixture L2 anchor document (no signer is kept).
+    FixtureAnchor {
+        /// Document path; an existing valid document is reused.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Validate a receiver authority document and sign it as a TUF target.
+    Publish {
+        /// Authority document (version 1).
+        #[arg(long)]
+        file: PathBuf,
         /// Key seeds file.
         #[arg(long)]
         keys: Option<PathBuf>,
@@ -444,7 +595,7 @@ enum ModelOp {
         #[arg(long)]
         target: Option<String>,
     },
-    /// Development fleet only: run one sample request against the bound model.
+    /// Run one sample request against the bound model (dev fleet: UID 704; installed: the client gateway, as the console user).
     Run {
         /// ExecutionClass of the bound model (name or 0–6).
         #[arg(long)]
@@ -462,6 +613,10 @@ enum ModelOp {
         /// after an A3 Touch ID. The terminal never receives the plaintext.
         #[arg(long)]
         reveal: bool,
+        /// Development fleet: rehearse the installed route through a
+        /// same-UID client gateway on the fleet's sockets.
+        #[arg(long, hide = true)]
+        via_gateway: bool,
     },
 }
 
@@ -471,6 +626,23 @@ enum VaultOp {
     Enroll,
     /// L1 only: register this Mac's Touch ID with custody (one Touch ID).
     EnrollBiometric,
+    /// Dev fleet, real custody, L2+: sign the asset-enrollment policy for the
+    /// YubiKey model with this AAGUID (from the hardware diagnostic).
+    DevAssetPolicy {
+        /// AAGUID, 32 hex digits, dashes allowed.
+        #[arg(long)]
+        aaguid: String,
+    },
+    /// Dev fleet, real custody, L2+: countersign `enrollment-begin` pending
+    /// evidence as the inventory issuer, for `enrollment-activate`.
+    DevAssetReceipt {
+        /// Pending evidence file written by `vault enrollment-begin`.
+        #[arg(long)]
+        pending: PathBuf,
+        /// New receipt file; never overwritten.
+        #[arg(long)]
+        receipt_output: PathBuf,
+    },
     /// Begin independently authorized enrollment; may create one retained credential.
     EnrollmentBegin {
         /// New absolute private file for public pending evidence; never overwritten.
@@ -593,7 +765,7 @@ enum TurnOp {
         /// UTF-8 plan file (at most 65536 bytes; symlinks/special files refused).
         #[arg(long)]
         source: PathBuf,
-        /// Requested tool name, for example depot://server/read (repeatable).
+        /// Requested tool name, for example mcp://server/read (repeatable).
         #[arg(long = "tool")]
         tools: Vec<String>,
         /// Root capability budget in millibits (0 through 12000).
@@ -651,9 +823,16 @@ enum LaunchdOp {
         /// point UID 703 at it instead of a physical key.
         #[arg(long)]
         with_fido_emulator: bool,
+        /// B8.2 fixture only: let UID 701 exec the bundled MLX worker.
+        #[arg(long)]
+        with_mlx_worker: bool,
         /// Complete protected public native authority manifest; no issuer defaults.
         #[arg(long)]
         custody_authority_config: Option<PathBuf>,
+        /// Root-provisioned enterprise authority directory (`issuer.pub`,
+        /// `policy.json`) that custody and CAS pin at L2.
+        #[arg(long)]
+        enterprise_authority_dir: Option<PathBuf>,
     },
     /// Root, at install: create UID 704's custody-grant key and give UID 703
     /// its public half (idempotent).
@@ -783,13 +962,13 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
     match &cli.cmd {
         Cmd::DedicatedBirthSession {template,template_root,allocator_parent}=>{
             validate_dedicated_birth_request(&cli,profile)?;
-            return depot_enclave::deploy::run_dedicated_birth_session(depot_enclave::deploy::DedicatedBirthSessionArgs {
+            return mcp_enclave::deploy::run_dedicated_birth_session(mcp_enclave::deploy::DedicatedBirthSessionArgs {
                 template:template.clone(),template_root:template_root.clone(),allocator_parent:allocator_parent.clone(),
             }).map(|exit|ExitCode::from(exit.exit_code));
         },
         Cmd::DedicatedBirthRender {descriptor,descriptor_input,custody_manifest}=>{
             validate_dedicated_birth_request(&cli,profile)?;
-            return depot_enclave::deploy::render_dedicated_birth_public_data(depot_enclave::deploy::DedicatedBirthRenderArgs {
+            return mcp_enclave::deploy::render_dedicated_birth_public_data(mcp_enclave::deploy::DedicatedBirthRenderArgs {
                 descriptor:descriptor.clone(),descriptor_input:descriptor_input.clone(),custody_manifest:custody_manifest.clone(),
             }).map(|exit|ExitCode::from(exit.exit_code));
         },
@@ -843,6 +1022,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
             Ok(ExitCode::SUCCESS)
         },
         Cmd::Embedded { uid, rest } => ctl::run_embedded(uid, rest).map(|_| ExitCode::SUCCESS),
+        Cmd::DevSeed { state_dir } => mcp_enclave::dev_seed::serve(&state_dir).map(|_| ExitCode::SUCCESS),
         Cmd::SepSpike { touch } => {
             let r = enclave_custody_vaultd::darwin_sep::spike(
                 &enclave_custody_vaultd::darwin_sep::SpikeOptions { touch },
@@ -913,6 +1093,14 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
             let successful=report.successful;
             print(cli.json,&report);
             Ok(if successful {ExitCode::SUCCESS}else{ExitCode::from(3)})
+        }
+        Cmd::Daemon { op: DaemonOp::WipeProbe } => {
+            let receipts = enclave_core::supervisor::fanout_wipe(&env.socket_dir, env.dev, enclave_core::power::WipeTrigger::SystemSleep);
+            let rows: Vec<_> = receipts.iter().map(|r| serde_json::json!({
+                "uid": r.daemon_uid, "ok": r.success, "ack_ms": r.duration_ns as f64 / 1e6,
+            })).collect();
+            print(true, &rows);
+            Ok(if receipts.iter().all(|r| r.success) { ExitCode::SUCCESS } else { ExitCode::from(3) })
         }
         Cmd::Daemon {
             op: DaemonOp::Status,
@@ -1106,6 +1294,92 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
                     Ok(ExitCode::SUCCESS)
                 }
             },
+            TufOp::CustodyFixture { op } => match op {
+                CustodyFixtureOp::Prepare { authority_dir, keys, repo, aaguid, support_root, stage } => {
+                    let out = mcp_enclave::fixture_authority::prepare(&mcp_enclave::fixture_authority::FixtureInputs {
+                        authority_dir: &authority_dir,
+                        keys_file: &keys,
+                        repo_dir: &repo,
+                        input_root: std::path::Path::new("."),
+                        aaguid: mcp_enclave::dev_asset::parse_aaguid(&aaguid)?,
+                        profile,
+                        support_root: &support_root,
+                        stage: &stage,
+                    })?;
+                    print(cli.json, &serde_json::json!({"fixture_only": true, "authority": out}));
+                    Ok(ExitCode::SUCCESS)
+                }
+                CustodyFixtureOp::RenewEnterprise { authority_dir, stage } => {
+                    let out = mcp_enclave::fixture_authority::renew_enterprise(&authority_dir, &stage)?;
+                    print(cli.json, &serde_json::json!({"fixture_only": true, "staged": out}));
+                    Ok(ExitCode::SUCCESS)
+                }
+                CustodyFixtureOp::Receipt { authority_dir, pending, output } => {
+                    let generation = mcp_enclave::dev_asset::issue_receipt(
+                        &authority_dir, &pending, &output, enclave_crypto::time::now_unix())?;
+                    print(cli.json, &serde_json::json!({"fixture_only": true, "receipt": output, "generation": generation}));
+                    Ok(ExitCode::SUCCESS)
+                }
+                CustodyFixtureOp::RestorePolicy { authority_dir, aaguid, digest, revision, from, to } => {
+                    let digest: [u8; 32] = hex::decode(digest.trim()).ok().and_then(|b| b.try_into().ok())
+                        .ok_or_else(|| enclave_core::err!(EINVAL, "DEV_ASSET_RESTORE_DIGEST"))?;
+                    let issued = mcp_enclave::dev_asset::restore_policy(&authority_dir,
+                        mcp_enclave::dev_asset::parse_aaguid(&aaguid)?, revision, from, to, digest)?;
+                    print(cli.json, &serde_json::json!({"fixture_only": true, "restored_revision": revision, "issued_at": issued}));
+                    Ok(ExitCode::SUCCESS)
+                }
+                CustodyFixtureOp::SeedConfig { authority_dir, out } => {
+                    let config = mcp_enclave::fixture_models::seed_config(&authority_dir, &out)?;
+                    let peers = config["l2"]["additional_peers"].as_array().map_or(0, Vec::len) + 1;
+                    print(cli.json, &serde_json::json!({"fixture_only": true, "distribution_config": out, "seeds": peers}));
+                    Ok(ExitCode::SUCCESS)
+                }
+                CustodyFixtureOp::NamespaceKey { authority_dir } => {
+                    let wrapped = mcp_enclave::fixture_models::namespace_key(&env, &authority_dir)?;
+                    print(cli.json, &serde_json::json!({"fixture_only": true, "namespace": wrapped.namespace, "epoch": wrapped.epoch, "wrapping_epoch": wrapped.wrapping_epoch}));
+                    Ok(ExitCode::SUCCESS)
+                }
+                CustodyFixtureOp::PublishModel { authority_dir, keys, repo, store, class, manifest, weights } => {
+                    use mcp_enclave::fixture_models::{publish_model, ModelInput, Publication};
+                    let out = publish_model(
+                        &Publication { authority_dir: &authority_dir, keys_file: &keys, repo_dir: &repo, store_dir: &store },
+                        &ModelInput { class: ExecutionClass::parse(&class)?, manifest: &manifest, weights: &weights },
+                    )?;
+                    print(cli.json, &serde_json::json!({"fixture_only": true, "published": out}));
+                    Ok(ExitCode::SUCCESS)
+                }
+            },
+            TufOp::RollupTrust { op } => match op {
+                RollupTrustOp::FixtureAnchor { out } => {
+                    let (bytes, created) = mcp_enclave::rollup_trust::fixture_anchor(&out)?;
+                    print(
+                        cli.json,
+                        &serde_json::json!({
+                            "fixture_only": true,
+                            "created": created,
+                            "path": out,
+                            "sha256": hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)),
+                        }),
+                    );
+                    Ok(ExitCode::SUCCESS)
+                }
+                RollupTrustOp::Publish { file, keys, repo } => {
+                    let keys =
+                        keys.unwrap_or_else(|| PathBuf::from(".enclave-local/tuf-keys/keys.json"));
+                    let repo =
+                        repo.unwrap_or_else(|| PathBuf::from(".enclave-local/dist/tuf/repo"));
+                    let version = mcp_enclave::rollup_trust::publish(&keys, &repo, &file)?;
+                    print(
+                        cli.json,
+                        &serde_json::json!({
+                            "published": true,
+                            "version": version,
+                            "target": enclave_zk_auditor::receiver_trust::TRUST_TARGET,
+                        }),
+                    );
+                    Ok(ExitCode::SUCCESS)
+                }
+            },
             TufOp::MigrateCanonical { keys, repo } => {
                 let keys =
                     keys.unwrap_or_else(|| PathBuf::from(".enclave-local/tuf-keys/keys.json"));
@@ -1160,9 +1434,9 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
             print(cli.json, &r);
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Model { op: ModelOp::Run { class, prompt, n, lease, reveal } } => {
-            let input = depot_enclave::model_run::RunInput { prompt, n, lease, reveal };
-            let r = depot_enclave::model_run::model_run(&env, ExecutionClass::parse(&class)?, &input)?;
+        Cmd::Model { op: ModelOp::Run { class, prompt, n, lease, reveal, via_gateway } } => {
+            let input = mcp_enclave::model_run::RunInput { prompt, n, lease, reveal, via_gateway };
+            let r = mcp_enclave::model_run::model_run(&env, ExecutionClass::parse(&class)?, &input)?;
             print(cli.json, &r);
             Ok(ExitCode::SUCCESS)
         }
@@ -1175,6 +1449,20 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
         Cmd::Vault { op: VaultOp::EnrollBiometric } => {
             print(cli.json, &ctl::vault_enroll_biometric(&env)?);
             Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Vault {op:VaultOp::DevAssetPolicy {aaguid}}=>{
+            if !env.dev || !ctl::real_custody() || env.profile < enclave_core::profile::Profile::L2 {
+                return Err(enclave_core::err!(EPERM, "DEV_ASSET_AUTHORITY_DEV_L2_ONLY"));
+            }
+            let path=mcp_enclave::dev_asset::issue_policy(&env.state_dir,mcp_enclave::dev_asset::parse_aaguid(&aaguid)?,enclave_crypto::time::now_unix())?;
+            print(cli.json,&serde_json::json!({"asset_policy":path.display().to_string()}));Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Vault {op:VaultOp::DevAssetReceipt {pending,receipt_output}}=>{
+            if !env.dev || !ctl::real_custody() || env.profile < enclave_core::profile::Profile::L2 {
+                return Err(enclave_core::err!(EPERM, "DEV_ASSET_AUTHORITY_DEV_L2_ONLY"));
+            }
+            let generation=mcp_enclave::dev_asset::issue_receipt(&env.state_dir,&pending,&receipt_output,enclave_crypto::time::now_unix())?;
+            print(cli.json,&serde_json::json!({"receipt":receipt_output.display().to_string(),"generation":generation}));Ok(ExitCode::SUCCESS)
         }
         Cmd::Vault {op:VaultOp::EnrollmentBegin {pending_output}}=>{
             print(cli.json,&ctl::vault_enrollment_begin(&env,&pending_output)?);Ok(ExitCode::SUCCESS)
@@ -1299,7 +1587,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Turn {op: TurnOp::Execute {directive,source,tools,budget_mb,step_up}} => {
-            let result=depot_enclave::gateway_client::execute(&env,&directive,&source,&tools,budget_mb,step_up)?;
+            let result=mcp_enclave::gateway_client::execute(&env,&directive,&source,&tools,budget_mb,step_up)?;
             print(cli.json,&result);
             Ok(ExitCode::SUCCESS)
         }
@@ -1309,34 +1597,38 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
                     out,
                     bin_dir,
                     with_fido_emulator,
+                    with_mlx_worker,
                     custody_authority_config,
+                    enterprise_authority_dir,
                 },
         } => {
             let l = if let Some(target) = enclave_core::deployment::selected() {
-                if bin_dir.is_some() || custody_authority_config.is_some() || with_fido_emulator {
+                if bin_dir.is_some() || custody_authority_config.is_some() || enterprise_authority_dir.is_some() || with_fido_emulator || with_mlx_worker {
                     return Err(enclave_core::err!(EACCES, "DEPLOYMENT_MIXED_ARGUMENTS"));
                 }
-                depot_enclave::launchd::Layout::for_target(target.clone())?
+                mcp_enclave::launchd::Layout::for_target(target.clone())?
             } else {
                 let custody_authority = custody_authority_config.as_ref().map(|path|
                     enclave_custody_vaultd::provisioning::CustodyProvisioning::load(
                         path, profile, enclave_crypto::time::now_unix(),
                     )).transpose()?;
-                depot_enclave::launchd::Layout {
+                mcp_enclave::launchd::Layout {
                     bin_dir: bin_dir.unwrap_or_else(|| "/opt/enterprise/enclave/bin".into()),
                     custody_authority,
+                    enterprise_authority: enterprise_authority_dir.map(|d| d.display().to_string()),
                     fido_emulator: with_fido_emulator,
+                    mlx_worker: with_mlx_worker,
                     profile: profile.to_string(),
                     ..Default::default()
                 }
             };
-            print(cli.json, &depot_enclave::launchd::render_all(&out, &l)?);
+            print(cli.json, &mcp_enclave::launchd::render_all(&out, &l)?);
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Launchd { op: LaunchdOp::DeploymentInstallPlan } => {
             let checked = enclave_core::deployment::selected()
                 .ok_or_else(|| enclave_core::err!(EACCES, "DEPLOYMENT_CONTEXT_REQUIRED"))?;
-            let plan = depot_enclave::deploy::target_plan::prepare(checked)?;
+            let plan = mcp_enclave::deploy::target_plan::prepare(checked)?;
             // Fully construct the report before emitting machine JSON stdout.
             let output = serde_json::to_string_pretty(&plan)
                 .map_err(|_| enclave_core::err!(EIO, "DEPLOYMENT_PLAN_SERIALIZE"))?;
@@ -1365,7 +1657,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Launchd {op:LaunchdOp::OidcSession {op:OidcSessionOp::Renew {expires_unix}}}=>{
-            print(cli.json,&depot_enclave::oidc_session::renew_current_session(expires_unix)?);Ok(ExitCode::SUCCESS)
+            print(cli.json,&mcp_enclave::oidc_session::renew_current_session(expires_unix)?);Ok(ExitCode::SUCCESS)
         }
         Cmd::Launchd {
             op: LaunchdOp::GrantKey { state_dir },
@@ -1373,7 +1665,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
             let public = if enclave_core::deployment::selected().is_some() {
                 ctl::provision_target_grant_key(&env, state_dir.as_deref())?
             } else {
-                depot_enclave::launchd::provision_grant_key(
+                mcp_enclave::launchd::provision_grant_key(
                     state_dir.as_deref().unwrap_or_else(||std::path::Path::new("/var/db/enclave")),
                 )?
             };
@@ -1386,7 +1678,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
         Cmd::Measure { lock } => {
             let r = ctl::measure(&env, lock.as_deref())?;
             print(cli.json, &r);
-            Ok(ExitCode::from(if r.budget.compliant {0} else {depot_enclave::deploy::EXIT_UNHEALTHY as u8}))
+            Ok(ExitCode::from(if r.budget.compliant {0} else {mcp_enclave::deploy::EXIT_UNHEALTHY as u8}))
         }
         Cmd::Lint {
             op: LintOp::Lockfile { path },
@@ -1422,7 +1714,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
                 // installed paths; a descriptor cannot authorize those writes.
                 return Err(enclave_core::err!(ENOSYS, "DEPLOYMENT_INSTALLER_UNAVAILABLE"));
             }
-            let args = depot_enclave::deploy::DeployArgs {
+            let args = mcp_enclave::deploy::DeployArgs {
                 target,
                 dmg,
                 jobs_dir,
@@ -1435,7 +1727,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
                 purge_state,
                 dist,
             };
-            let (result, code) = depot_enclave::deploy::execute(verb, &cli.profile, &args);
+            let (result, code) = mcp_enclave::deploy::execute(verb, &cli.profile, &args);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&result).unwrap());
             } else {
@@ -1452,7 +1744,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
             }
             match op {
             PfOp::Render { out } => {
-                depot_enclave::pf::render_anchors(&out)?;
+                mcp_enclave::pf::render_anchors(&out)?;
                 println!("Rendered pf anchors to {}", out.display());
                 Ok(ExitCode::SUCCESS)
             }
@@ -1460,7 +1752,7 @@ fn run(cli: Cli) -> enclave_core::error::EnclaveResult<ExitCode> {
                 anchors_dir,
                 pf_conf,
             } => {
-                depot_enclave::pf::install_pf(&anchors_dir, &pf_conf)?;
+                mcp_enclave::pf::install_pf(&anchors_dir, &pf_conf)?;
                 println!("Installed pf anchors to {}", anchors_dir.display());
                 Ok(ExitCode::SUCCESS)
             }
@@ -1518,17 +1810,17 @@ mod deployment_build_tests {
     #[test]
     fn selected_supervisor_route_requires_explicit_l2_protected_target_before_loading() {
         for extra in [None,Some("--dev"),Some("--state-dir=/unopened-state")] {
-            let mut arguments=vec!["depot-enclave"];
+            let mut arguments=vec!["mcp-enclave"];
             if let Some(extra)=extra {arguments.push(extra);}
             arguments.extend(["daemon","start-supervisor"]);
             let cli=Cli::try_parse_from(arguments).unwrap();
             assert!(validate_selected_supervisor_request(&cli,Profile::L2).unwrap_err().is("DEPLOYMENT_CONTEXT_REQUIRED"));
         }
         for extra in ["--dev","--state-dir=/unopened-state"] {
-            let cli=Cli::try_parse_from(["depot-enclave",extra,"--deployment-config","/unopened-target.json","daemon","start-supervisor"]).unwrap();
+            let cli=Cli::try_parse_from(["mcp-enclave",extra,"--deployment-config","/unopened-target.json","daemon","start-supervisor"]).unwrap();
             assert!(validate_selected_supervisor_request(&cli,Profile::L2).unwrap_err().is("DEPLOYMENT_MIXED_ARGUMENTS"));
         }
-        let cli=Cli::try_parse_from(["depot-enclave","--deployment-config","/unopened-target.json","daemon","start-supervisor"]).unwrap();
+        let cli=Cli::try_parse_from(["mcp-enclave","--deployment-config","/unopened-target.json","daemon","start-supervisor"]).unwrap();
         validate_selected_supervisor_request(&cli,Profile::L2).unwrap();
         for profile in [Profile::L1,Profile::L3] {
             assert!(validate_selected_supervisor_request(&cli,profile).unwrap_err().is("DEPLOYMENT_SUPERVISOR_SCOPE_UNSUPPORTED"));
@@ -1539,7 +1831,7 @@ mod deployment_build_tests {
     fn selected_supervisor_cli_has_no_command_path_domain_or_readiness_override() {
         for extra in ["--uid=0","--domain=system","--plist=/unopened.plist","--command=bootstrap",
             "--runtime-ready","--pf-ready","--skip-pf","--force","--resume"] {
-            assert!(Cli::try_parse_from(["depot-enclave","--deployment-config","/unopened-target.json",
+            assert!(Cli::try_parse_from(["mcp-enclave","--deployment-config","/unopened-target.json",
                 "daemon","start-supervisor",extra]).is_err());
         }
     }
@@ -1550,15 +1842,15 @@ mod deployment_build_tests {
         // No protected descriptor or reference needs to exist to distinguish
         // the native-only teardown boundary from the ordinary reader path.
         for op in ["stop","stop-auxiliary"] {
-            let arguments=["depot-enclave","--deployment-config","/unopened-target/deployment.json","daemon",op];
+            let arguments=["mcp-enclave","--deployment-config","/unopened-target/deployment.json","daemon",op];
             assert!(run(Cli::try_parse_from(arguments).unwrap()).unwrap_err().is("DEPLOYMENT_TEARDOWN_NATIVE_REQUIRED"));
         }
         for op in ["start","status","stop-broker"] {
-            let cli=Cli::try_parse_from(["depot-enclave","--deployment-config","/unopened-target/deployment.json","daemon",op]).unwrap();
+            let cli=Cli::try_parse_from(["mcp-enclave","--deployment-config","/unopened-target/deployment.json","daemon",op]).unwrap();
             assert!(!run(cli).unwrap_err().is("DEPLOYMENT_TEARDOWN_NATIVE_REQUIRED"));
         }
         for extra in ["--dev","--state-dir=/unopened-state"] {for op in ["stop","stop-auxiliary"] {
-            let cli=Cli::try_parse_from(["depot-enclave",extra,"--deployment-config","/unopened-target/deployment.json","daemon",op]).unwrap();
+            let cli=Cli::try_parse_from(["mcp-enclave",extra,"--deployment-config","/unopened-target/deployment.json","daemon",op]).unwrap();
             assert!(run(cli).unwrap_err().is("DEPLOYMENT_MIXED_ARGUMENTS"));
         }}
         assert!(enclave_core::deployment::selected().is_none());
@@ -1567,7 +1859,7 @@ mod deployment_build_tests {
     #[test]
     fn selected_auxiliary_actions_have_no_default_or_development_target_fallback() {
         for op in ["stop-auxiliary","stop-broker","start-intent"] {for extra in [None,Some("--dev")] {
-            let mut arguments=vec!["depot-enclave"];
+            let mut arguments=vec!["mcp-enclave"];
             if let Some(extra)=extra {arguments.push(extra);}
             arguments.extend(["daemon",op]);
             assert!(run(Cli::try_parse_from(arguments).unwrap()).unwrap_err().is("DEPLOYMENT_CONTEXT_REQUIRED"));
@@ -1577,9 +1869,9 @@ mod deployment_build_tests {
     #[test]
     fn grant_key_does_not_parse_an_installed_default_into_selected_arguments() {
         // Choosing the default must occur after the protected target is known.
-        let cli=Cli::try_parse_from(["depot-enclave","launchd","grant-key"]).unwrap();
+        let cli=Cli::try_parse_from(["mcp-enclave","launchd","grant-key"]).unwrap();
         assert!(matches!(cli.cmd,Cmd::Launchd {op:LaunchdOp::GrantKey {state_dir:None}}));
-        let cli=Cli::try_parse_from(["depot-enclave","launchd","grant-key","--state-dir","/explicit/state"]).unwrap();
+        let cli=Cli::try_parse_from(["mcp-enclave","launchd","grant-key","--state-dir","/explicit/state"]).unwrap();
         match cli.cmd {
             Cmd::Launchd {op:LaunchdOp::GrantKey {state_dir:Some(path)}}=>assert_eq!(path,PathBuf::from("/explicit/state")),
             _=>panic!("explicit grant-key state directory was lost"),
@@ -1589,11 +1881,11 @@ mod deployment_build_tests {
     #[test]
     fn dedicated_birth_public_routes_require_exact_closed_arguments() {
         for command in ["dedicated-birth-session","dedicated-birth-render"] {
-            assert!(Cli::try_parse_from(["depot-enclave",command]).is_err());
+            assert!(Cli::try_parse_from(["mcp-enclave",command]).is_err());
         }
-        let session=["depot-enclave","dedicated-birth-session","--template","/protected/template.json",
+        let session=["mcp-enclave","dedicated-birth-session","--template","/protected/template.json",
             "--template-root","/template","--allocator-parent","/protected/allocator"];
-        let render=["depot-enclave","dedicated-birth-render","--descriptor","/allocated/config/deployment.json",
+        let render=["mcp-enclave","dedicated-birth-render","--descriptor","/allocated/config/deployment.json",
             "--descriptor-input","/public/descriptor.json","--custody-manifest","/public/manifest.json"];
         assert!(matches!(Cli::try_parse_from(session).unwrap().cmd,Cmd::DedicatedBirthSession {..}));
         assert!(matches!(Cli::try_parse_from(render).unwrap().cmd,Cmd::DedicatedBirthRender {..}));
@@ -1615,7 +1907,7 @@ mod deployment_build_tests {
                 ("--state-dir=/unopened/state","BIRTH_SESSION_MIXED_ARGUMENTS"),
                 ("--deployment-config=/unopened/deployment.json","BIRTH_SESSION_MIXED_ARGUMENTS"),
                 ("--profile=L1","BIRTH_SESSION_L2_REQUIRED"),("--profile=L3","BIRTH_SESSION_L2_REQUIRED")] {
-                let mut arguments=vec!["depot-enclave",extra,command];arguments.extend(fields);
+                let mut arguments=vec!["mcp-enclave",extra,command];arguments.extend(fields);
                 assert!(run(Cli::try_parse_from(arguments).unwrap()).unwrap_err().is(reason));
             }
         }
@@ -1632,13 +1924,13 @@ mod deployment_build_tests {
     #[test]
     fn deployment_check_requires_complete_closed_arguments() {
         for args in [
-            vec!["depot-enclave","launchd","deployment-check"],
-            vec!["depot-enclave","launchd","deployment-check","--dist","/stage"],
-            vec!["depot-enclave","launchd","deployment-check","--signing-mode","local-pins"],
-            vec!["depot-enclave","launchd","deployment-check","--dist","/stage","--signing-mode","unknown"],
+            vec!["mcp-enclave","launchd","deployment-check"],
+            vec!["mcp-enclave","launchd","deployment-check","--dist","/stage"],
+            vec!["mcp-enclave","launchd","deployment-check","--signing-mode","local-pins"],
+            vec!["mcp-enclave","launchd","deployment-check","--dist","/stage","--signing-mode","unknown"],
         ] { assert!(Cli::try_parse_from(args).is_err()); }
         let (_, name, _) = mode();
-        let cli = Cli::try_parse_from(["depot-enclave","launchd","deployment-check","--dist","/stage","--signing-mode",name]).unwrap();
+        let cli = Cli::try_parse_from(["mcp-enclave","launchd","deployment-check","--dist","/stage","--signing-mode",name]).unwrap();
         assert!(run(cli).unwrap_err().is("DEPLOYMENT_CONTEXT_REQUIRED"));
     }
 

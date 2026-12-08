@@ -77,7 +77,7 @@ fn draft(action: ActionClass) -> Box<enclave_core::intent_draft::IntentDraftV1> 
         action_class: action,
         profile: Profile::L1,
         data_class: enclave_core::label::Conf::C1,
-        tool_name: "depot://attacker/exfiltrate".into(),
+        tool_name: "mcp://attacker/exfiltrate".into(),
         target_namespace: "turn".into(),
         canonical_verb: "Approve".into(),
         row_count_bound: 50,

@@ -71,7 +71,7 @@ jurisdiction_shard = "EU"
 lazy_fuse_t = false
 license_policy = { spdx_id = "LicenseRef-proprietary", allow_p2p_seeding = false }
 
-[[depot_tools]]
+[[mcp_tools]]
 server = "corp-customer-db"
 tools_list_blake3 = "5555555555555555555555555555555555555555555555555555555555555555"
 default_slot_kind = "AST_STRUCTURAL"

@@ -9,7 +9,7 @@ The reviewed native build has compiled, received a local ad-hoc hardened-runtime
 While present at the unlocked Mac console, run the already prepared one-shot controller:
 
 ```sh
-/usr/bin/python3 /Users/solidus/Repository/Heimdall-Enclave/target/touchid-diagnostic-rebuild-20261116-attempt1/run-touchid-once.py
+/usr/bin/python3 ./target/touchid-diagnostic-rebuild-20261116-attempt1/run-touchid-once.py
 ```
 
 This launcher was regenerated on 2026-11-16 after the repository moved and the original `target/` outputs were removed. The rebuilt signed executable is byte-identical to the reviewed build (SHA256 `9d0ca6349080f4373bbfd2fefd2aefcc2cac1fe2c4f6cff60a9c04d51c63d788`, CDHash `ee4536b1c7527930d95a8bbb14cb416462a8ff4f`). The launcher itself is new (SHA256 `6302a29f72c4f46f7f8593f6ead412903199979a0bc4ed5a1797d472dfa753fc`): it no longer binds the former depotRunner worker and configuration, and instead takes a repository-local exclusive lock shared with the YubiKey selection launcher.

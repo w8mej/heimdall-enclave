@@ -1,4 +1,4 @@
-//! # depot-enclave — operator CLI for the five-daemon enclave
+//! # mcp-enclave — operator CLI for the five-daemon enclave
 //!
 //! | Module | Contract |
 //! |:---|:---|
@@ -15,7 +15,13 @@ pub mod artifact_stream;
 pub mod ctl;
 pub mod custody_notice;
 pub mod deploy;
+pub mod dev_asset;
+pub mod dev_enterprise;
 pub mod dev_envelope;
+pub mod dev_oidc;
+pub mod dev_seed;
+pub mod fixture_authority;
+pub mod fixture_models;
 pub mod devtuf;
 pub mod launchd;
 pub mod memory;
@@ -24,4 +30,5 @@ mod native_fs;
 pub mod oidc_session;
 pub mod gateway_client;
 pub mod pf;
+pub mod rollup_trust;
 pub mod syscmd;

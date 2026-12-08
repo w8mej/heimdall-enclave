@@ -290,6 +290,7 @@ impl Fixture {
         std::fs::set_permissions(&seed_path, std::fs::Permissions::from_mode(0o600)).unwrap();
         let cfg = L2QuicConfig {
             enterprise_authority:None,
+            additional_peers: Vec::new(),
             poison_state_dir: credentials.to_string_lossy().into_owned(),
             seed: None,
             total_timeout_ms: 30_000,
@@ -654,7 +655,8 @@ impl ReverseServer {
             poison_state_dir:network.cfg.poison_state_dir.clone(),
             seed:None,
             total_timeout_ms:5000,
-            enterprise_authority:None
+            enterprise_authority:None,
+            additional_peers:Vec::new(),
         };
         Self{
             cfg,

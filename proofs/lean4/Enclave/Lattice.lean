@@ -76,7 +76,7 @@ theorem conf_join_least {a b c : ConfLevel} (ha : a ≤ c) (hb : b ≤ c) : Conf
 inductive IntegLevel where
   | T0 : IntegLevel  -- Hardware Root of Trust / Secure Enclave
   | T1 : IntegLevel  -- Verified Enclave Plan / Local Policy Engine
-  | T2 : IntegLevel  -- Attested depot Tool / Scoped Output
+  | T2 : IntegLevel  -- Attested MCP Tool / Scoped Output
   | T3 : IntegLevel  -- Untrusted External / Prompt Injection Suspect
   deriving DecidableEq, Repr
 

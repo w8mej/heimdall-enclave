@@ -29,8 +29,10 @@ fn metadata_contract(startup_profile: Profile) {
     let refresh = |version: u64, expiry: &str, matching_digest: bool| {
         let cfg = EnclaveHostConfig { profile_floor: Profile::L3, ifc_grant_public_key: "01".repeat(32),
             ohttp_key_config: None, calibration_corpus_digest: "02".repeat(32), vk_digest: "03".repeat(32),
-            depot_lock_digest: "04".repeat(32), fido_mds_allowlist_digest: if matching_digest {
-                blake3::hash(mds).to_hex().to_string() } else { "00".repeat(32) }, codesign_pins: None };
+            mcp_lock_digest: "04".repeat(32), fido_mds_allowlist_digest: if matching_digest {
+                blake3::hash(mds).to_hex().to_string() } else { "00".repeat(32) }, codesign_pins: None,
+        l2_namespace_access: Default::default(),
+     };
         let cfg = serde_json::to_vec(&cfg).unwrap();
         std::fs::write(root.0.join("store").join(HOST_CONFIG_TARGET), &cfg).unwrap();
         let targets = repo.targets(version, EXP, BTreeMap::from([

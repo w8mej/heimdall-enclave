@@ -8,7 +8,7 @@
 
 use enclave_crypto::dpop::{verify_egress_dpop, DpopKey, DpopRequest, DpopVerifier};
 
-const URI: &str = "https://enclave.local.internal/depot/tools/call";
+const URI: &str = "https://enclave.local.internal/mcp/tools/call";
 const NOW: i64 = 1_793_884_860;
 
 fn req() -> DpopRequest<'static> {

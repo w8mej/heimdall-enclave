@@ -289,7 +289,7 @@ pub(crate) fn describe(target: &DeploymentTarget, descriptor_sha256: &str,
             "diagnostic_mds_file_cannot_replace_authenticated_fido_mds_allowlist_target",
             "existing_canonical_cas_objects_take_precedence_over_loose_payloads_and_require_real_verification",
             "no_existing_tuf_rollback_clock_policy_enrollment_counter_or_consumption_state_reset_or_restore",
-            "calibration_vk_depot_lock_cedar_oidc_broker_l3_broker_and_other_runtime_contracts_require_separate_closure",
+            "calibration_vk_mcp_lock_cedar_oidc_broker_l3_broker_and_other_runtime_contracts_require_separate_closure",
             "no_attestation_device_factor_ceremony_profile_or_installed_readiness_qualification",
         ] })
 }

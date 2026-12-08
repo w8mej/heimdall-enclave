@@ -1,7 +1,7 @@
 //! RFC 8785 JSON Canonicalization Scheme (JCS).
 //!
 //! Used for `d_JCS = SHA-256(JCS(IntentPayloadV1))` (FS-703 §3.2) and for the
-//! depot tool-integrity pin `blake3(JCS(tools/list))` (FS-704 §4.2).
+//! MCP tool-integrity pin `blake3(JCS(tools/list))` (FS-704 §4.2).
 //!
 //! * Object members are sorted by the UTF-16 code units of their names.
 //! * Strings use the minimal JSON escape set; non-ASCII is emitted as UTF-8.

@@ -42,7 +42,10 @@
       "maximum": 4
     },
     "transport": {
-      "enum": ["uds", "mtls_exporter"]
+      "enum": [
+        "uds",
+        "mtls_exporter"
+      ]
     },
     "clock": {
       "type": "object",
@@ -85,9 +88,14 @@
       "then": {
         "properties": {
           "clock": {
-            "required": ["local_boot_id", "mach_continuous_time_ns_expiry"],
+            "required": [
+              "local_boot_id",
+              "mach_continuous_time_ns_expiry"
+            ],
             "not": {
-              "required": ["utc_epoch_ms_expiry"]
+              "required": [
+                "utc_epoch_ms_expiry"
+              ]
             }
           }
         }
@@ -104,9 +112,15 @@
       "then": {
         "properties": {
           "clock": {
-            "required": ["utc_epoch_ms_expiry", "max_ttl_ms", "skew_ms"],
+            "required": [
+              "utc_epoch_ms_expiry",
+              "max_ttl_ms",
+              "skew_ms"
+            ],
             "not": {
-              "required": ["mach_continuous_time_ns_expiry"]
+              "required": [
+                "mach_continuous_time_ns_expiry"
+              ]
             }
           }
         }

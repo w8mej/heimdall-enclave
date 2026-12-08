@@ -32,7 +32,7 @@ sudo ./scripts/verify-enclave.sh           # on bare-metal Apple Silicon: all V0
 `./scripts/verify-enclave.sh --list` prints every check; `--only V11` runs one.
 
 **Rust fleet and real Touch ID (Apple Silicon).** The development fleet runs
-all five daemons as you (`depot-enclave --dev`); `scripts/l1-alpha-smoke.sh`
+all five daemons as you (`mcp-enclave --dev`); `scripts/l1-alpha-smoke.sh`
 exercises it. To run the `L1` custody ceremony on your own Touch ID, without
 an Apple Developer account, run `scripts/pin-local-build.sh` (it builds,
 ad-hoc signs and root-pins your own binaries; one `sudo`), then
@@ -44,31 +44,31 @@ the pin script on a Mac with an installed enclave deployment; it refuses.
 
 ## 3. Policies, Schemas & Code
 
-* `examples/executive-poc/policies/*.rego` (`v1.0` simulation; `v3.0` uses Cedar only, `ADR-008`): keep `default allow := false`, explain denials in `reason`, add a `_test.rego` case for every new rule, run `opa fmt -w examples/executive-poc/policies && opa test examples/executive-poc/policies -v`. Any change to `depot_authz.rego` must keep Python/Rego parity (`V08`).
+* `examples/executive-poc/policies/*.rego` (`v1.0` simulation; `v3.0` uses Cedar only, `ADR-008`): keep `default allow := false`, explain denials in `reason`, add a `_test.rego` case for every new rule, run `opa fmt -w examples/executive-poc/policies && opa test examples/executive-poc/policies -v`. Any change to `mcp_authz.rego` must keep Python/Rego parity (`V08`).
 * `schemas/*.schema.json`: add a valid example in `schemas/examples/` **and** an invalid example in `schemas/examples/invalid/` for every new constraint. JSON samples in docs that claim a schema carry `<!-- schema: NAME -->` immediately before the code block (`V18`).
-* `examples/executive-poc/depot/sql_guard.py`, `examples/executive-poc/depot/auth_proxy.py`, `examples/executive-poc/identity/*`: add a negative test to `tests/checks.py` for every new rejection path.
+* `examples/executive-poc/mcp/sql_guard.py`, `examples/executive-poc/mcp/auth_proxy.py`, `examples/executive-poc/identity/*`: add a negative test to `tests/checks.py` for every new rejection path.
 
 ---
 
 ## 4. Review & Merge Requirements
 
-| Rule                             | Requirement                                                                                                                                                                                                                               |
-|:---------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Signed commits (`MUST`)**      | Every commit is signed (`git commit -S`, SSH or GPG) and branch protection requires *verified* signatures on `main`.                                                                                                                      |
-| **Two-reviewer rule (`MUST`)**   | PRs touching `policies/`, `schemas/`, `identity/`, `gateway/`, `scripts/`, `.github/` or `depot/auth_proxy.py`/`depot/sql_guard.py` require **two** approvals including one from the `security-reviewers` code owners (`.github/CODEOWNERS`). |
-| **Threat model update (`MUST`)** | Any PR that adds or changes a daemon, IPC socket, cryptographic envelope, parser or trust boundary updates `docs/THREAT_MODEL_STRIDE.md` (`TB-*` table and affected risk rows) in the same PR.                                            |
-| **ADR (`MUST`)**                 | Architectural decisions get a new `ADR-0NN` in `docs/ARCHITECTURE_DECISION_RECORDS.md` with Context / Decision / Consequences / Verification.                                                                                             |
-| **CI (`MUST`)**                  | The `ci-vm-compatible` job passes. Changes to hardware paths (`V01`–`V03`) are additionally run on the opt-in `bare-metal-sep` runner.                                                                                                    |
-| **Supply chain**                 | GitHub Actions are pinned by full commit SHA; dependencies are version-pinned; no new network fetches in scripts without review.                                                                                                          |
-| **Audit report**                 | Files under `docs/reviews/` are immutable records; remediation is tracked in a separate ledger.                                                                                                                                           |
+| Rule | Requirement |
+|:---|:---|
+| **Signed commits (`MUST`)** | Every commit is signed (`git commit -S`, SSH or GPG) and branch protection requires *verified* signatures on `main`. |
+| **Two-reviewer rule (`MUST`)** | PRs touching `policies/`, `schemas/`, `identity/`, `gateway/`, `scripts/`, `.github/` or `mcp/auth_proxy.py`/`mcp/sql_guard.py` require **two** approvals including one from the `security-reviewers` code owners (`.github/CODEOWNERS`). |
+| **Threat model update (`MUST`)** | Any PR that adds or changes a daemon, IPC socket, cryptographic envelope, parser or trust boundary updates `docs/THREAT_MODEL_STRIDE.md` (`TB-*` table and affected risk rows) in the same PR. |
+| **ADR (`MUST`)** | Architectural decisions get a new `ADR-0NN` in `docs/ARCHITECTURE_DECISION_RECORDS.md` with Context / Decision / Consequences / Verification. |
+| **CI (`MUST`)** | The `ci-vm-compatible` job passes. Changes to hardware paths (`V01`–`V03`) are additionally run on the opt-in `bare-metal-sep` runner. |
+| **Supply chain** | GitHub Actions are pinned by full commit SHA; dependencies are version-pinned; no new network fetches in scripts without review. |
+| **Audit report** | Files under `docs/reviews/` are immutable records; remediation is tracked in a separate ledger. |
 
 ---
 
 ## 5. Pull Request Checklist
 
-* [ ] `./scripts/verify-enclave.sh --ci-vm` passes (all executed checks green; `V01`–`V03` skip only off-hardware).
-* [ ] Commits are signed; Conventional Commit messages (`feat:`, `fix:`, `docs:`).
-* [ ] No credentials, private keys, `.swp` files or audit logs committed (`V04`).
-* [ ] Spec edits bump `Rev`, add a Revision History row, and keep constants consistent.
-* [ ] `THREAT_MODEL_STRIDE.md` updated if a trust boundary changed.
-* [ ] No implementation or compliance overclaims (`V19`).
+- [ ] `./scripts/verify-enclave.sh --ci-vm` passes (all executed checks green; `V01`–`V03` skip only off-hardware).
+- [ ] Commits are signed; Conventional Commit messages (`feat:`, `fix:`, `docs:`).
+- [ ] No credentials, private keys, `.swp` files or audit logs committed (`V04`).
+- [ ] Spec edits bump `Rev`, add a Revision History row, and keep constants consistent.
+- [ ] `THREAT_MODEL_STRIDE.md` updated if a trust boundary changed.
+- [ ] No implementation or compliance overclaims (`V19`).

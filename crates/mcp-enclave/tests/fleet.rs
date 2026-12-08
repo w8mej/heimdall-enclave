@@ -8,8 +8,8 @@ mod common;
 #[test]
 fn f38_supervisor_argv_preserves_selected_monitor_security_profile() {
     for profile in ["L1", "L2", "L3"] {
-        let layout = depot_enclave::launchd::Layout { profile: profile.into(), ..Default::default() };
-        let plist = depot_enclave::launchd::supervisor_plist(&layout);
+        let layout = mcp_enclave::launchd::Layout { profile: profile.into(), ..Default::default() };
+        let plist = mcp_enclave::launchd::supervisor_plist(&layout);
         assert!(plist.contains(&format!("<string>--profile</string>\n\t\t<string>{profile}</string>\n\t\t<string>supervise</string>")));
     }
 }
@@ -27,7 +27,7 @@ struct Fleet {
 
 impl Fleet {
     fn cli(&self, args: &[&str]) -> std::process::Output {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_depot-enclave"));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_mcp-enclave"));
         c.args([
             "--dev",
             "--state-dir",
@@ -37,10 +37,10 @@ impl Fleet {
             "--json",
         ])
         .args(args);
-        if std::env::var_os("depot_ENCLAVE_TEST_DEDICATED").is_none() {
+        if std::env::var_os("MCP_ENCLAVE_TEST_DEDICATED").is_none() {
             // Deterministic: run the daemon entry points embedded in this
             // freshly built CLI rather than possibly stale sibling binaries.
-            c.env("depot_ENCLAVE_EMBEDDED_DAEMONS", "1");
+            c.env("MCP_ENCLAVE_EMBEDDED_DAEMONS", "1");
         }
         c.output().unwrap()
     }
@@ -54,8 +54,8 @@ impl Fleet {
         );
         serde_json::from_slice(&o.stdout).unwrap_or(serde_json::Value::Null)
     }
-    fn env(&self) -> depot_enclave::ctl::Env {
-        depot_enclave::ctl::Env::dev(&self.state, enclave_core::profile::Profile::L1)
+    fn env(&self) -> mcp_enclave::ctl::Env {
+        mcp_enclave::ctl::Env::dev(&self.state, enclave_core::profile::Profile::L1)
     }
 }
 
@@ -72,7 +72,7 @@ fn tmp() -> PathBuf {
     // daemons refuse private state paths that traverse a symlink.
     let base = std::fs::canonicalize("/tmp").unwrap_or_else(|_| PathBuf::from("/tmp"));
     base.join(format!(
-        "depote-{}-{:x}",
+        "mcpe-{}-{:x}",
         std::process::id(),
         enclave_core::rng::u64() & 0xffff_ffff
     ))
@@ -116,7 +116,7 @@ fn check_budget(s: &serde_json::Value, phase: &str) {
 }
 
 fn journal_files(dir: &Path) -> Vec<PathBuf> {
-    let mut v = depot_enclave::ctl::journal_files(dir).unwrap();
+    let mut v = mcp_enclave::ctl::journal_files(dir).unwrap();
     v.sort();
     v
 }
@@ -124,7 +124,7 @@ fn journal_files(dir: &Path) -> Vec<PathBuf> {
 #[test]
 fn five_daemon_mesh_end_to_end() {
     let f = Fleet { state: tmp() };
-    depot_enclave::ctl::prepare_dev_state_at(&f.env(), &common::host_inputs(&f.state)).unwrap();
+    mcp_enclave::ctl::prepare_dev_state_at(&f.env(), &common::host_inputs(&f.state)).unwrap();
     let started = f.ok(&["daemon", "start"]);
     assert_eq!(started.as_array().unwrap().len(), 5);
     check_budget(&f.ok(&["daemon", "status"]), "idle");
@@ -198,10 +198,10 @@ fn five_daemon_mesh_end_to_end() {
             let corpus_path = f.state.join("cas").join(corpus_target);
             let original = std::fs::read(&corpus_path).unwrap();
             let replacement = b"independently signed but different calibration fixture";
-            let mut repo = depot_enclave::devtuf::DevRepo::open(&f.state.join("tuf")).unwrap();
+            let mut repo = mcp_enclave::devtuf::DevRepo::open(&f.state.join("tuf")).unwrap();
             repo.add_target(corpus_target, replacement, serde_json::json!({})).unwrap();
             enclave_core::fsutil::write_private(&corpus_path, replacement).unwrap();
-            depot_enclave::ctl::tuf_refresh(&f.env(), &repo.repo_dir(), false).unwrap();
+            mcp_enclave::ctl::tuf_refresh(&f.env(), &repo.repo_dir(), false).unwrap();
             let error = f.env().connect(DaemonId::ModelRunner).unwrap()
                 .call::<_, RunnerResponse>(&RunnerRequest::Bind {
                     manifest: signed.into(),
@@ -211,7 +211,7 @@ fn five_daemon_mesh_end_to_end() {
             assert!(error.is("CALIBRATION_CORPUS_DIGEST"), "{error}");
             repo.add_target(corpus_target, &original, serde_json::json!({})).unwrap();
             enclave_core::fsutil::write_private(&corpus_path, &original).unwrap();
-            depot_enclave::ctl::tuf_refresh(&f.env(), &repo.repo_dir(), false).unwrap();
+            mcp_enclave::ctl::tuf_refresh(&f.env(), &repo.repo_dir(), false).unwrap();
         }
     }
     // A manifest whose signed class disagrees with --class is refused.
@@ -476,15 +476,15 @@ fn five_daemon_mesh_end_to_end() {
 #[test]
 fn launchd_assets_are_reproducible() {
     let out = tmp();
-    let l = depot_enclave::launchd::Layout::default();
-    depot_enclave::launchd::render_all(&out, &l).unwrap();
+    let l = mcp_enclave::launchd::Layout::default();
+    mcp_enclave::launchd::render_all(&out, &l).unwrap();
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../launchd");
     for e in std::fs::read_dir(&out).unwrap() {
         let p = e.unwrap().path();
         let name = p.file_name().unwrap();
         let committed = std::fs::read_to_string(repo.join(name)).unwrap_or_else(|_| {
             panic!(
-                "launchd/{} not committed; run `depot-enclave launchd render --out launchd`",
+                "launchd/{} not committed; run `mcp-enclave launchd render --out launchd`",
                 name.to_string_lossy()
             )
         });
@@ -495,12 +495,22 @@ fn launchd_assets_are_reproducible() {
             name.to_string_lossy()
         );
     }
+    // launchd opens the hydrate log as _enclavecas, which cannot create files
+    // in the root-owned audit root (EX_CONFIG): it must log in UID 702's own
+    // journal directory.
+    // Installed custody reaches the key through the console-session relay:
+    // macOS refuses IOKit HID to _piivault (kIOReturnNotPrivileged).
+    let custody = mcp_enclave::launchd::plist(DaemonId::CustodyVault, &l);
+    assert!(custody.contains(&format!("<string>relay:{}</string>", l.socket_dir)), "custody transport");
+    let hydrate = mcp_enclave::launchd::hydrate_plist(&l);
+    assert!(hydrate.contains(&format!("<string>{}/{}/hydrate.log</string>", l.audit_dir, DaemonId::SwarmSync.dir_name())));
+    assert!(!hydrate.contains(&format!("<string>{}/hydrate.log</string>", l.audit_dir)));
     for d in DaemonId::ALL {
-        let s = depot_enclave::launchd::plist(d, &l);
+        let s = mcp_enclave::launchd::plist(d, &l);
         assert!(s.contains(&format!("<string>{}</string>", d.account())));
         assert!(s.contains(&format!("<integer>{}</integer>", d.rss_ceiling_bytes())));
         assert!(s.contains("<key>Core</key>\n\t\t<integer>0</integer>"));
-        let sb = depot_enclave::launchd::sandbox_profile(d, &l);
+        let sb = mcp_enclave::launchd::sandbox_profile(d, &l);
         assert!(sb.contains("(deny default)"));
         // Seatbelt matches resolved paths (/var -> /private/var on macOS).
         assert!(
@@ -532,6 +542,14 @@ fn launchd_assets_are_reproducible() {
             !sb.contains(&format!("file-write* (subpath \"{}\")", sl.audit_dir)),
             "{d} may not write the shared journal root"
         );
+        // The sealed-state opener walks every ancestor with O_DIRECTORY; each
+        // needs a literal read rule, or first start fails STATE_PRIVATE_PATH.
+        for parent in Path::new(&sl.state_dir).ancestors() {
+            assert!(
+                sb.contains(&format!("(allow file-read-data file-read-metadata (literal \"{}\"))", parent.display())),
+                "{d}: state ancestor {} unreadable", parent.display()
+            );
+        }
         // GAP-10: only the prover reads the other daemons' journals.
         assert_eq!(
             sb.contains(&format!(
@@ -543,7 +561,7 @@ fn launchd_assets_are_reproducible() {
         );
         // GAP-15 / GAP-36: the executable (an .app for UID 703) is the only
         // exec target, and every daemon can read the local cdhash pins.
-        let exe = depot_enclave::launchd::program(d, &l);
+        let exe = mcp_enclave::launchd::program(d, &l);
         assert!(
             s.contains(&format!("<string>{exe}</string>"))
                 && sb.contains(&format!("(allow process-exec (literal \"{exe}\"))")),
@@ -562,8 +580,9 @@ fn launchd_assets_are_reproducible() {
             "{d}"
         );
         assert!(
-            sb.contains("IOPMrootDomain"),
-            "{d}: missing IOPMrootDomain for GAP-16"
+            sb.contains("(iokit-user-client-class \"RootDomainUserClient\")")
+                && !sb.contains("\"IOPMrootDomain\""),
+            "{d}: GAP-16 needs the RootDomainUserClient class; IOPMrootDomain never matches and IORegisterForSystemPower fails"
         );
         assert!(
             sb.contains("com.apple.iokit.powerdxpc"),
@@ -598,8 +617,8 @@ fn launchd_assets_are_reproducible() {
             "{d}"
         );
     }
-    let pv_j = depot_enclave::launchd::provision_script(&l);
-    let jg = depot_enclave::launchd::JOURNAL_READ_GROUP;
+    let pv_j = mcp_enclave::launchd::provision_script(&l);
+    let jg = mcp_enclave::launchd::JOURNAL_READ_GROUP;
     assert!(pv_j.contains(&format!("addmember {jg} {}", DaemonId::ZkAuditor.account())));
     assert_eq!(
         pv_j.matches(&format!("addmember {jg} ")).count(),
@@ -615,7 +634,7 @@ fn launchd_assets_are_reproducible() {
         )));
     }
     // Provisioning creates exactly the client groups of the adjacency matrix.
-    let pv = depot_enclave::launchd::provision_script(&l);
+    let pv = mcp_enclave::launchd::provision_script(&l);
     for server in DaemonId::ALL {
         assert!(pv.contains(&format!(
             "mkgroup {} {}",
@@ -682,7 +701,7 @@ fn launchd_assets_are_reproducible() {
         .collect();
     gids.extend([
         enclave_core::supervisor::CLIENT_GID,
-        depot_enclave::launchd::JOURNAL_READ_GID,
+        mcp_enclave::launchd::JOURNAL_READ_GID,
         enclave_core::daemon::WITNESS_CLIENT_GID,
     ]);
     for g in &gids {
@@ -694,7 +713,7 @@ fn launchd_assets_are_reproducible() {
     gids.sort_unstable();
     gids.dedup();
     assert_eq!(gids.len(), 13, "every enclave group has its own gid");
-    let ent = depot_enclave::launchd::entitlements();
+    let ent = mcp_enclave::launchd::entitlements();
     assert!(ent.contains("<key>com.apple.security.cs.allow-jit</key>\n\t<false/>"));
     assert!(!ent.contains("<true/>"));
     let _ = std::fs::remove_dir_all(out);
@@ -709,20 +728,20 @@ fn grant_key_provisioning_is_idempotent_and_split_by_owner() {
     }
     if enclave_core::ipc::geteuid() != 0 {
         // chown needs root; the provisioning step is root-only by design.
-        assert!(depot_enclave::launchd::provision_grant_key(&st)
+        assert!(mcp_enclave::launchd::provision_grant_key(&st)
             .unwrap_err()
             .is("GRANT_KEY_CHOWN"));
         let _ = std::fs::remove_dir_all(st);
         return;
     }
-    let pk = depot_enclave::launchd::provision_grant_key(&st).unwrap();
+    let pk = mcp_enclave::launchd::provision_grant_key(&st).unwrap();
     assert_eq!(pk.len(), 64);
     // Re-install keeps the key.
-    assert_eq!(depot_enclave::launchd::provision_grant_key(&st).unwrap(), pk);
-    let seed = st.join("ifc").join(depot_enclave::launchd::GRANT_SEED_FILE);
+    assert_eq!(mcp_enclave::launchd::provision_grant_key(&st).unwrap(), pk);
+    let seed = st.join("ifc").join(mcp_enclave::launchd::GRANT_SEED_FILE);
     let public = st
         .join("custody")
-        .join(depot_enclave::launchd::GRANT_PUBLIC_FILE);
+        .join(mcp_enclave::launchd::GRANT_PUBLIC_FILE);
     for (p, d) in [
         (&seed, DaemonId::AgentRuntime),
         (&public, DaemonId::CustodyVault),
@@ -738,7 +757,7 @@ fn grant_key_provisioning_is_idempotent_and_split_by_owner() {
     assert_eq!(std::fs::read_to_string(&public).unwrap(), pk);
     // A corrupt seed is refused, never silently replaced.
     std::fs::write(&seed, "zz").unwrap();
-    assert!(depot_enclave::launchd::provision_grant_key(&st)
+    assert!(mcp_enclave::launchd::provision_grant_key(&st)
         .unwrap_err()
         .is("GRANT_SEED_INVALID"));
     let _ = std::fs::remove_dir_all(st);
@@ -747,11 +766,13 @@ fn grant_key_provisioning_is_idempotent_and_split_by_owner() {
 #[test]
 fn fido_emulator_is_opt_in_and_isolated() {
     use enclave_custody_vaultd::ctap::transport as fido;
-    use depot_enclave::launchd::{self, Layout};
-    // Default (production): physical key over IOKit HID, no emulator anywhere.
+    use mcp_enclave::launchd::{self, Layout};
+    // Default (production): the physical key through the console-session
+    // relay (IOKit HID refuses _piivault), no emulator anywhere.
     let l = Layout::default();
     let custody = launchd::plist(DaemonId::CustodyVault, &l);
-    assert!(custody.contains("<string>--yubikey-transport</string>\n\t\t<string>hid</string>"));
+    assert!(custody.contains(&format!("<string>--yubikey-transport</string>\n\t\t<string>relay:{}</string>", l.socket_dir)));
+    assert!(!custody.contains("emulated:"));
     assert!(!launchd::provision_script(&l).contains(fido::EMULATOR_ACCOUNT));
     let out = tmp();
     launchd::render_all(&out, &l).unwrap();
@@ -799,5 +820,42 @@ fn fido_emulator_is_opt_in_and_isolated() {
     )));
     for g in [fido::EMULATOR_GID, fido::EMULATOR_CLIENT_GID] {
         assert!(!(700..800).contains(&g));
+    }
+}
+
+#[test]
+fn enterprise_authority_reaches_only_custody_and_cas() {
+    let dir = "/Library/Application Support/EnterpriseEnclave/enterprise-authority";
+    let l = mcp_enclave::launchd::Layout {
+        enterprise_authority: Some(dir.into()),
+        ..Default::default()
+    };
+    let issuer = format!("{dir}/issuer.pub");
+    let policy = format!("{dir}/policy.json");
+    let seed = format!("{}/cas/enterprise-holder.key", l.state_dir);
+    for d in DaemonId::ALL {
+        let args = mcp_enclave::launchd::daemon_args(d, &l);
+        let sb = mcp_enclave::launchd::sandbox_profile(d, &l);
+        let pinned = matches!(d, DaemonId::CustodyVault | DaemonId::SwarmSync);
+        let pair = |flag: &str, value: &str| args.windows(2).any(|w| w[0] == flag && w[1] == value);
+        assert_eq!(pair("--enterprise-issuer-key-file", &issuer), pinned, "{d}");
+        assert_eq!(pair("--enterprise-policy-file", &policy), pinned, "{d}");
+        assert_eq!(
+            sb.contains(&format!("(allow file-read* (literal \"{issuer}\") (literal \"{policy}\"))")),
+            pinned,
+            "{d}: only the pinning daemons read the authority"
+        );
+        // Only CAS proves membership; custody verifies it.
+        assert_eq!(pair("--enterprise-key-seed-file", &seed), d == DaemonId::SwarmSync, "{d}");
+        assert_eq!(
+            pair("--enterprise-principal", mcp_enclave::dev_enterprise::PRINCIPAL),
+            d == DaemonId::SwarmSync,
+            "{d}"
+        );
+    }
+    // Absent by default: no enterprise arguments in an ordinary render.
+    let plain = mcp_enclave::launchd::Layout::default();
+    for d in DaemonId::ALL {
+        assert!(!mcp_enclave::launchd::daemon_args(d, &plain).iter().any(|a| a.starts_with("--enterprise-")), "{d}");
     }
 }

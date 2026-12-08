@@ -178,7 +178,7 @@ impl DurableToolHost {
         Ok(Self { host: ToolHost::new(key, TicketReplayFilter::open(path)?) })
     }
 
-    /// Execute an independently selected depot target using the current host clock.
+    /// Execute an independently selected MCP target using the current host clock.
     pub fn execute<F>(&self, ticket: &ExecutionTicket, server: &str, tool: &str,
         args_jcs: &[u8], run: F) -> EnclaveResult<ToolOutput>
     where F: FnOnce(&str, &str, &[u8]) -> EnclaveResult<Vec<u8>> {

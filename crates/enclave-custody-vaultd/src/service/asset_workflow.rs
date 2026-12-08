@@ -703,6 +703,7 @@ impl VaultService {
                 .as_mut()
                 .ok_or_else(|| err!(EACCES, "YUBIKEY_REQUIRED"))?;
         if !c.hw.simulated {
+            dev.ensure_selected_instance()?;
             enclave_core::power::require_selected_usb_instance()?;
         }
         if let Some(dependency) = &dependency {
@@ -1447,6 +1448,10 @@ mod tests {
             while !signal.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // macOS: an accepted socket inherits the listener's
+                        // O_NONBLOCK, and the read timeout below would never
+                        // apply (EAGAIN whenever the client has not written yet).
+                        stream.set_nonblocking(false).unwrap();
                         stream
                             .set_read_timeout(Some(std::time::Duration::from_secs(2)))
                             .unwrap();
@@ -2150,12 +2155,23 @@ mod tests {
         backup_blob: Vec<u8>,
         backup_biometric: Option<Box<dyn BiometricProvider + Send>>,
         backup_device: Option<Box<dyn HidDevice + Send>>,
+        /// Profile the fixture was built for; restarts reuse it.
+        profile: Profile,
+        /// Namespace read mode a test chose; restarts re-apply it (a fresh
+        /// service otherwise takes the signed default, the L2 A2 lease).
+        namespace_access: Option<enclave_core::host_config::NamespaceAccess>,
     }
     impl Drop for CutoverFixture {
         fn drop(&mut self) {
             self.stop.store(true, Ordering::SeqCst);
             if let Some(worker) = self.worker.take() {
-                worker.join().unwrap();
+                // A worker panic fails the test, unless the test is already
+                // unwinding: a second panic in a destructor aborts the whole
+                // suite and hides every later result.
+                let joined = worker.join();
+                if !std::thread::panicking() {
+                    joined.unwrap();
+                }
             }
         }
     }
@@ -2215,6 +2231,8 @@ mod tests {
             backup_blob: pending.bio_key_blob,
             backup_biometric: Some(backup_biometric),
             backup_device,
+            profile,
+            namespace_access: None,
         }
     }
     #[test]
@@ -2296,11 +2314,20 @@ mod tests {
         );
         assert!(f.backup_root.0.exists());
         f.service.lock_ceremony().unwrap().hw.credential = None;
+        // The cutover's revocation latched ceremony_cancelled, and only a
+        // fresh authorization clears it, so this service refuses a new
+        // enrollment as revoked before it reaches the ledger phase...
         assert!(f
             .service
             .begin_asset(&peer)
             .unwrap_err()
-            .is("ASSET_MEMBERSHIP_PENDING"));
+            .is("CAS_ENROLLMENT_REVOKED"));
+        // ...which is still the pending membership (the test's own view of
+        // the hidden state; nothing is returned to the caller).
+        assert!(matches!(
+            open(&state).unwrap().1.phase,
+            Phase::MembershipPreparing { .. }
+        ));
     }
     #[test]
     fn membership_preparing_receipt_cannot_replay_and_new_receipt_keeps_original_source() {
@@ -2517,7 +2544,9 @@ mod tests {
             let now = enclave_crypto::time::now_unix();
             if index == 1 {
                 if let Some(offset) = &self.advance_on_second {
-                    offset.store(crate::ceremony::CEREMONY_BUDGET_NS, Ordering::SeqCst);
+                    // Past the original request's sign-in cap (ce2b7f70: an A4
+                    // signs in within 60 s of the request, then a fresh 10 s chain).
+                    offset.store(crate::ceremony::OIDC_STEP_UP_BUDGET_NS, Ordering::SeqCst);
                 }
             }
             let issuer = "https://membership-idp.example";
@@ -2858,7 +2887,9 @@ mod tests {
             .service
             .verify_membership_preparation(prepared)
             .unwrap_err()
-            .is("CEREMONY_BUDGET_EXCEEDED"));
+            // The second chain's sign-in is still bounded by the original
+            // request's cap (ce2b7f70: 60 s sign-in, then a fresh 10 s chain).
+            .is("OIDC_STEP_UP_DEADLINE"));
         assert_eq!(
             f.service
                 .lock_ceremony()
@@ -3929,8 +3960,17 @@ mod tests {
         assert!(!restarted.cas_keys_authorized());
         assert!(restarted.lock_state().unwrap().envelope_fault);
         assert!(restarted.lock_ceremony().unwrap().setup_only);
+        // Authorization runs first, so an unauthorized caller learns nothing
+        // about the pending membership...
         assert!(restarted
             .handle(&peer, VaultRequest::AuthorizeIntent(membership_draft()))
+            .unwrap_err()
+            .is("INTENT_PEER_REJECTED"));
+        // ...while the authorized caller (UID 704) still reaches, and is
+        // refused by, the membership-pending gate this test is about.
+        let runtime = PeerCredentials::local(enclave_core::daemon::DaemonId::AgentRuntime.uid(), 0);
+        assert!(restarted
+            .handle(&runtime, VaultRequest::AuthorizeIntent(membership_draft()))
             .unwrap_err()
             .is("ASSET_MEMBERSHIP_PENDING"));
         assert!(restarted
@@ -4466,7 +4506,8 @@ mod tests {
             .service
             .handle(&peer, renewal_request(&f, &primary, 9))
             .unwrap_err()
-            .is("CEREMONY_BUDGET_EXCEEDED"));
+            // Still the original request's cap, under ce2b7f70's timing.
+            .is("OIDC_STEP_UP_DEADLINE"));
         assert!(f
             .service
             .lock_ceremony()
@@ -4543,6 +4584,10 @@ mod tests {
             _ => panic!(),
         }
     }
+    /// The capsule tests' fixture: L2, reads through the admin capsule
+    /// (`A3PerUnwrap`). Under the default A2 lease, L2 reads use the Option C
+    /// access envelope instead and never consult the capsule; that mode has
+    /// its own tests.
     fn namespace_fixture(
         epochs: u64,
     ) -> (
@@ -4550,7 +4595,26 @@ mod tests {
         [SharedBiometric; 2],
         Vec<enclave_crypto::namespace::WrappedNamespaceKey>,
     ) {
-        let mut f = cutover_fixture();
+        namespace_fixture_with(
+            Profile::L2,
+            Some(enclave_core::host_config::NamespaceAccess::A3PerUnwrap),
+            epochs,
+        )
+    }
+    fn namespace_fixture_with(
+        profile: Profile,
+        access: Option<enclave_core::host_config::NamespaceAccess>,
+        epochs: u64,
+    ) -> (
+        CutoverFixture,
+        [SharedBiometric; 2],
+        Vec<enclave_crypto::namespace::WrappedNamespaceKey>,
+    ) {
+        let mut f = cutover_fixture_profile(profile);
+        if let Some(access) = access {
+            f.service.set_namespace_access(access).unwrap();
+        }
+        f.namespace_access = access;
         let keys = (1..=epochs)
             .map(|epoch| namespace_wrap(&f.service, "models", epoch, 6 + epoch as u8))
             .collect();
@@ -4576,7 +4640,7 @@ mod tests {
         let admitted = load_native_membership(
             &state,
             Some(&f.authority),
-            Profile::L2,
+            f.profile,
             enclave_crypto::time::now_unix(),
         )
         .unwrap()
@@ -4585,7 +4649,7 @@ mod tests {
             let mut c = source.lock_ceremony().unwrap();
             std::mem::replace(
                 &mut c.hw,
-                VaultHardware::simulated(Profile::L2, enclave_crypto::time::now_unix()).unwrap(),
+                VaultHardware::simulated(f.profile, enclave_crypto::time::now_unix()).unwrap(),
             )
         };
         let other = if let Some(pair) = hw.membership_devices.take() {
@@ -4616,18 +4680,19 @@ mod tests {
             bad_signature_on: None,
             advance_on_second: None,
         }));
-        (
-            VaultService::start(
-                VaultConfig {
-                    profile: Profile::L2,
-                    state_dir: Some(state),
-                    ..Default::default()
-                },
-                hw,
-            )
-            .unwrap(),
-            other,
+        let service = VaultService::start(
+            VaultConfig {
+                profile: f.profile,
+                state_dir: Some(state),
+                ..Default::default()
+            },
+            hw,
         )
+        .unwrap();
+        if let Some(access) = f.namespace_access {
+            service.set_namespace_access(access).unwrap();
+        }
+        (service, other)
     }
     fn namespace_enterprise_policy(
         holder: &SigningKey,
@@ -4702,12 +4767,195 @@ mod tests {
     #[test]
     fn namespace_capsule_actual_primary_migration_backup_history_new_provision_primary_restart_and_enterprise_offboarding(
     ) {
+        namespace_capsule_actual_primary_migration_backup_history_new_provision_primary_restart_and_enterprise_offboarding_at(Profile::L2, enclave_core::host_config::NamespaceAccess::A3PerUnwrap);
+    }
+    /// The same capsule scenario at L3 (capsule reads, L3 membership).
+    #[test]
+    fn namespace_capsule_actual_primary_migration_backup_history_new_provision_primary_restart_and_enterprise_offboarding_at_l3(
+    ) {
+        namespace_capsule_actual_primary_migration_backup_history_new_provision_primary_restart_and_enterprise_offboarding_at(Profile::L3, enclave_core::host_config::NamespaceAccess::A3PerUnwrap);
+    }
+    /// L2's default A2 lease (FS-703 Option C): reads use the Secure
+    /// Enclave-only access envelope. Migration, history, restart and the
+    /// offboarded member's refusal must hold exactly as on the capsule path.
+    #[test]
+    fn namespace_capsule_actual_primary_migration_backup_history_new_provision_primary_restart_and_enterprise_offboarding_under_the_a2_lease(
+    ) {
+        namespace_capsule_actual_primary_migration_backup_history_new_provision_primary_restart_and_enterprise_offboarding_at(Profile::L2, enclave_core::host_config::NamespaceAccess::default());
+    }
+    /// Owner decision (B8, 2026-11-24): an A2 (access envelope) read follows
+    /// the admin path's capsule rule. With a committed membership, a key not
+    /// yet migrated to its backup capsule refuses before any prompt.
+    #[test]
+    fn namespace_a2_lease_read_of_an_unmigrated_key_refuses_once_membership_is_committed() {
+        let (f, _members, keys) = namespace_fixture_with(Profile::L2, None, 1);
+        let peer = PeerCredentials::local(0, 0);
+        let before = f.service.lock_ceremony().unwrap().counters.clone();
+        let error = f
+            .service
+            .handle(
+                &peer,
+                VaultRequest::UnwrapCasKey {
+                    wrapped: keys[0].clone(),
+                },
+            )
+            .unwrap_err();
+        assert!(error.is("NAMESPACE_BACKUP_MIGRATION_REQUIRED"), "{error}");
+        assert_eq!(
+            f.service.lock_ceremony().unwrap().counters,
+            before,
+            "refused before any ceremony"
+        );
+    }
+
+    /// The developer workflow is unchanged: with no membership (dev fleets,
+    /// single-key hosts) an A2 read is served by the access envelope.
+    #[test]
+    fn namespace_a2_lease_reads_without_a_membership_are_unchanged() {
+        let f = cutover_fixture_profile(Profile::L2);
+        let key = namespace_wrap(&f.service, "models", 1, 7);
+        let peer = PeerCredentials::local(0, 0);
+        let reply = f
+            .service
+            .handle(&peer, VaultRequest::UnwrapCasKey { wrapped: key })
+            .unwrap();
+        assert!(
+            matches!(reply, VaultResponse::CasKey { .. }),
+            "served by the access envelope"
+        );
+    }
+    /// B8.2 (owner decision 2026-12-01): a sleep or screen-lock wipe ends
+    /// every lease, but a fresh A2 Touch ID read recovers model access, as the
+    /// spec's "0 YubiKeys" model path requires. Before, any lid close left
+    /// every A2 read refused until custody restarted.
+    #[test]
+    fn namespace_a2_read_recovers_after_a_sleep_or_lock_wipe() {
+        for event in [
+            TamperEvent::LidSleep,
+            TamperEvent::ScreenLock,
+            TamperEvent::LidSleep,
+        ] {
+            let f = cutover_fixture_profile(Profile::L2);
+            let key = namespace_wrap(&f.service, "models", 1, 7);
+            let peer = PeerCredentials::local(0, 0);
+            let _ = f.service.handle(&peer, VaultRequest::Tamper(event));
+            let reply = f.service.handle(
+                &peer,
+                VaultRequest::UnwrapCasKey {
+                    wrapped: key.clone(),
+                },
+            );
+            assert!(
+                matches!(reply, Ok(VaultResponse::CasKey { .. })),
+                "{event:?}: {reply:?}"
+            );
+            // Consecutive sleep/lock wipes stay recoverable.
+            let _ = f
+                .service
+                .handle(&peer, VaultRequest::Tamper(TamperEvent::LidSleep));
+            let _ = f
+                .service
+                .handle(&peer, VaultRequest::Tamper(TamperEvent::ScreenLock));
+            let reply = f
+                .service
+                .handle(&peer, VaultRequest::UnwrapCasKey { wrapped: key });
+            assert!(
+                matches!(reply, Ok(VaultResponse::CasKey { .. })),
+                "{event:?} twice: {reply:?}"
+            );
+        }
+    }
+
+    /// A key removal is not a sleep: A2 cannot recover it, alone or mixed
+    /// with sleep/lock wipes in either order. It still needs A3 or a restart.
+    #[test]
+    fn namespace_a2_read_cannot_recover_after_a_key_removal() {
+        let yank = TamperEvent::UsbYank { docked: false };
+        for events in [
+            vec![yank],
+            vec![yank, TamperEvent::LidSleep],
+            vec![TamperEvent::LidSleep, yank],
+        ] {
+            let f = cutover_fixture_profile(Profile::L2);
+            let key = namespace_wrap(&f.service, "models", 1, 7);
+            let peer = PeerCredentials::local(0, 0);
+            for event in &events {
+                let _ = f.service.handle(&peer, VaultRequest::Tamper(*event));
+            }
+            let refused = f
+                .service
+                .handle(&peer, VaultRequest::UnwrapCasKey { wrapped: key })
+                .unwrap_err();
+            // The refusal names the removed key, so the operator plugs it in
+            // and runs an A3 ceremony instead of retrying Touch ID.
+            assert!(
+                refused.is("CAS_KEY_LEASE_REVOKED_KEY_REMOVED"),
+                "{events:?}: {refused:?}"
+            );
+        }
+    }
+    #[test]
+    fn an_a3_authorization_clears_the_removed_key_refusal() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let f = cutover_fixture_profile(Profile::L2);
+        let peer = PeerCredentials::local(0, 0);
+        let _ = namespace_wrap(&f.service, "models", 1, 7);
+        let _ = f.service.handle(
+            &peer,
+            VaultRequest::Tamper(TamperEvent::UsbYank { docked: false }),
+        );
+        assert!(f
+            .service
+            .cas_lease_revoked_refusal()
+            .is("CAS_KEY_LEASE_REVOKED_KEY_REMOVED"));
+        // A2 alone does not clear it; A3 (the key present again) does.
+        let generation = f.service.cas_key_generation.load(SeqCst);
+        f.service.prepare_fresh_authorization(generation).unwrap();
+        f.service
+            .finish_fresh_authorization(generation, Profile::L2, ActionClass::A2)
+            .unwrap();
+        assert!(f
+            .service
+            .cas_lease_revoked_refusal()
+            .is("CAS_KEY_LEASE_REVOKED_KEY_REMOVED"));
+        f.service.cas_keys_enabled.store(false, SeqCst);
+        f.service.prepare_fresh_authorization(generation).unwrap();
+        f.service
+            .finish_fresh_authorization(generation, Profile::L2, ActionClass::A3)
+            .unwrap();
+        assert!(f
+            .service
+            .cas_lease_revoked_refusal()
+            .is("CAS_KEY_LEASE_REVOKED"));
+    }
+    #[test]
+    fn namespace_a2_read_after_a_keepalive_revocation_keeps_the_generic_refusal() {
+        let f = cutover_fixture_profile(Profile::L2);
+        let key = namespace_wrap(&f.service, "models", 1, 7);
+        let peer = PeerCredentials::local(0, 0);
+        let _ = f
+            .service
+            .handle(&peer, VaultRequest::Tamper(TamperEvent::KeepaliveFailure));
+        let refused = f
+            .service
+            .handle(&peer, VaultRequest::UnwrapCasKey { wrapped: key })
+            .unwrap_err();
+        assert!(refused.is("CAS_KEY_LEASE_REVOKED"), "{refused:?}");
+    }
+    fn namespace_capsule_actual_primary_migration_backup_history_new_provision_primary_restart_and_enterprise_offboarding_at(
+        profile: Profile,
+        access: enclave_core::host_config::NamespaceAccess,
+    ) {
         use enclave_core::enterprise_authority::SignedEnterprisePolicy;
+        use enclave_core::host_config::NamespaceAccess;
         use enclave_crypto::namespace;
-        let (f, members, keys) = namespace_fixture(2);
+        let (f, members, keys) = namespace_fixture_with(profile, Some(access), 2);
         let peer = PeerCredentials::local(0, 0);
         let state = f.root.0.join("state");
         let before = f.service.lock_ceremony().unwrap().counters.clone();
+        // Both read modes: an unmigrated key under a committed membership
+        // refuses before any ceremony (the A2 read follows the capsule rule).
+        let _ = access;
         assert!(f
             .service
             .handle(
@@ -4883,9 +5131,10 @@ mod tests {
                 origins[0], origins[1],
                 "both actual A4 factor chains inherit one original request cap"
             );
+            // The sign-in deadline the IdP sees is the A4 sign-in cap (ce2b7f70).
             assert_eq!(
                 origins[0].1 - origins[0].0,
-                crate::ceremony::CEREMONY_BUDGET_NS
+                crate::ceremony::OIDC_STEP_UP_BUDGET_NS
             );
         }
         assert_eq!(rotated.epoch, keys[0].epoch);
@@ -5065,7 +5314,22 @@ mod tests {
     #[test]
     fn namespace_capsule_corrupt_ciphertext_with_valid_primary_factors_never_falls_back_to_direct_kdf(
     ) {
-        let (f, members, keys) = namespace_fixture(1);
+        namespace_capsule_corrupt_ciphertext_with_valid_primary_factors_never_falls_back_to_direct_kdf_at(Profile::L2);
+    }
+    /// The same capsule scenario at L3 (capsule reads, L3 membership).
+    #[test]
+    fn namespace_capsule_corrupt_ciphertext_with_valid_primary_factors_never_falls_back_to_direct_kdf_at_l3(
+    ) {
+        namespace_capsule_corrupt_ciphertext_with_valid_primary_factors_never_falls_back_to_direct_kdf_at(Profile::L3);
+    }
+    fn namespace_capsule_corrupt_ciphertext_with_valid_primary_factors_never_falls_back_to_direct_kdf_at(
+        profile: Profile,
+    ) {
+        let (f, members, keys) = namespace_fixture_with(
+            profile,
+            Some(enclave_core::host_config::NamespaceAccess::A3PerUnwrap),
+            1,
+        );
         let peer = PeerCredentials::local(0, 0);
         let state = f.root.0.join("state");
         f.service
@@ -5390,6 +5654,39 @@ mod tests {
                 .handle_state(&peer, request)
                 .unwrap_err()
                 .is("TRAVEL_SENSITIVE_ACTION_FORBIDDEN"));
+        }
+    }
+    /// B8 (installed fleet, 2026-12-01): every sleep wipe was refused with
+    /// `CUSTODY_TARGET_STALE` once the signed metadata expired, or
+    /// `DOWNLOAD_WIPED` when UID 702 was being wiped in the same fan-out. The
+    /// wipe ran, but its acknowledgement re-fetched the envelope policy
+    /// first. A wipe carries no authority and needs neither.
+    #[test]
+    fn a_wipe_is_acknowledged_without_fresh_metadata_or_a_reachable_cas() {
+        for unreachable in [false, true] {
+            let mut f = cutover_fixture_profile(Profile::L2);
+            let peer = PeerCredentials::local(0, 0);
+            f.service.lock_state().unwrap().simulated = false;
+            if unreachable {
+                f.stop.store(true, Ordering::SeqCst);
+                if let Some(worker) = f.worker.take() {
+                    worker.join().unwrap();
+                }
+            } else {
+                f.transport_expiry
+                    .store(enclave_crypto::time::now_unix() - 60, Ordering::SeqCst);
+            }
+            for event in [
+                TamperEvent::LidSleep,
+                TamperEvent::ScreenLock,
+                TamperEvent::UsbYank { docked: false },
+            ] {
+                let reply = f.service.handle(&peer, VaultRequest::Tamper(event));
+                assert!(
+                    matches!(reply, Ok(VaultResponse::Zeroized(_))),
+                    "{event:?} unreachable={unreachable}: {reply:?}"
+                );
+            }
         }
     }
     #[test]
@@ -8184,6 +8481,8 @@ mod tests {
             backup_blob: backup_pending.bio_key_blob,
             backup_biometric: Some(backup_biometric),
             backup_device: Some(Box::new(backup_device.clone())),
+            profile,
+            namespace_access: None,
         };
         // Registration helper can inspect its boxed authenticator before the
         // shared transport wrapper; register the genuine second root directly.

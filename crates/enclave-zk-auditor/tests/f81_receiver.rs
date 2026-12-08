@@ -83,7 +83,9 @@ fn actual_private_daemon_entry_loads_receiver_file_and_uses_strict_handler() {
     #[derive(serde::Serialize)] enum CasResponse {Bytes(serde_bytes::ByteBuf)}
     let host=enclave_core::host_config::EnclaveHostConfig {
         profile_floor:Profile::L2,ifc_grant_public_key:"01".repeat(32),ohttp_key_config:None,
-        calibration_corpus_digest:"02".repeat(32),vk_digest:"03".repeat(32),depot_lock_digest:"04".repeat(32),fido_mds_allowlist_digest:"05".repeat(32),codesign_pins:None,
+        calibration_corpus_digest:"02".repeat(32),vk_digest:"03".repeat(32),mcp_lock_digest:"04".repeat(32),fido_mds_allowlist_digest:"05".repeat(32),codesign_pins:None,
+        l2_namespace_access: Default::default(),
+    
     }.to_json_bytes().unwrap();
     let stop=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));let halted=stop.clone();
     let listener=ipc::bind(&dir.0.join("cas/cas.sock"),ipc::SocketAccess::OwnerOnly).unwrap();

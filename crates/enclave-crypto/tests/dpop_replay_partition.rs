@@ -7,7 +7,7 @@
 
 use enclave_crypto::dpop::{DpopKey, DpopRequest, DpopVerifier};
 
-const URI: &str = "https://enclave.local.internal/depot/tools/call";
+const URI: &str = "https://enclave.local.internal/mcp/tools/call";
 const NOW: i64 = 1_793_884_860;
 const CAP: usize = 4;
 

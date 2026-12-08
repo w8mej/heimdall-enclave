@@ -1,0 +1,51 @@
+# macOS system files
+.DS_Store
+
+# Editor swap / backup files (F-031: never publish Vim swap files)
+*.swp
+*.swo
+*.swn
+*~
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyc
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+
+# Ephemeral Enclave state & certs (bootstrap --prefix targets, local PKI)
+/tmp/enterprise/
+/.enclave-local/
+*.key
+*.csr
+*.crt
+*.srl
+spire/data/
+spire/keys/
+
+# Logs (hash-chained audit journals are runtime artefacts, never committed)
+*.log
+*.jsonl
+/var/log/enterprise/
+
+# Rust build output
+/target/
+
+# Swift build output
+.build/
+.build-dev/
+helpers/enclaveintent/.build/
+
+# Fleet adapter queries (override global ~/.gitignore *.sql)
+!adapters/fleet/queries/*.sql
+
+# Lean compiler output; keep lake-manifest.json and reviewed theorem types
+proofs/lean4/.lake/
+/reports/lean-build.json
+
+.native-macos/

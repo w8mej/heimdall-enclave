@@ -27,7 +27,7 @@ fn inventory(plan: &BirthPlan, pins: &[u8]) -> Vec<u8> {
         "deployment_config_sha256":hex::encode(Sha256::digest(&plan.bytes)),"source_git_commit":"a".repeat(40),
         "source_manifest_sha256":"b".repeat(64),"source_input_count":1,"codesign_pins_sha256":hash,
         "staging_root":plan.target.layout.staging_root,"external_provenance":"UNKNOWN",
-        "files":[{"path":"bin/depot-enclave","sha256":"c".repeat(64),"size":100},
+        "files":[{"path":"bin/mcp-enclave","sha256":"c".repeat(64),"size":100},
             {"path":"codesign-pins.json","sha256":hash,"size":pins.len()}]}))
 }
 fn public_inputs(plan: &BirthPlan) -> PublicInputs {
@@ -136,7 +136,7 @@ fn exact_pending_inventory_pin_bytes_role_set_and_small_public_bounds_are_mandat
     denied(f.plan(),"BIRTH_IMPORT_PINS_BINDING");
     let mut f=Fixture::new();f.inputs.bytes.remove(&BirthSourceRole::InventoryIssuerKey);
     denied(f.plan(),"BIRTH_IMPORT_SOURCE_SET");
-    let mut f=Fixture::new();f.inputs.bytes.insert(BirthSourceRole::Staged("bin/depot-enclave".into()),b"never import code".to_vec());
+    let mut f=Fixture::new();f.inputs.bytes.insert(BirthSourceRole::Staged("bin/mcp-enclave".into()),b"never import code".to_vec());
     denied(f.plan(),"BIRTH_IMPORT_SOURCE_SET");
     for bytes in [Vec::new(),vec![0;MAX_INPUT_BYTES+1]] {
         let mut f=Fixture::new();f.inputs.bytes.insert(BirthSourceRole::CustodyPolicy,bytes);

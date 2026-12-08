@@ -1,6 +1,6 @@
 //! DEFECT-F-96: generation must commit to real inputs and actual grant authority.
 use enclave_core::profile::Profile;
-use depot_enclave::ctl::tuf_generate_host_config_at;
+use mcp_enclave::ctl::tuf_generate_host_config_at;
 #[test]
 fn missing_inputs_fail_and_complete_inputs_hash_actual_bytes() {
     let root = std::env::temp_dir().join(format!("depot-f96-{}", enclave_core::rng::u64()));
@@ -23,7 +23,7 @@ fn missing_inputs_fail_and_complete_inputs_hash_actual_bytes() {
     }
     let config = generate(Some("42".repeat(32))).unwrap();
     for (path, digest) in paths.into_iter().zip([
-        config.depot_lock_digest,
+        config.mcp_lock_digest,
         config.calibration_corpus_digest,
         config.fido_mds_allowlist_digest,
     ]) {

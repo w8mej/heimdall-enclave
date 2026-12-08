@@ -14,12 +14,12 @@ use enclave_core::host_config::{fetch_host_config, HOST_CONFIG_TARGET};
 use enclave_core::ipc::PeerCredentials;
 use enclave_core::profile::Profile;
 use enclave_swarm_syncd::service::{CasConfig, CasRequest, CasResponse, CasService};
-use depot_enclave::ctl;
-use depot_enclave::devtuf::DevRepo;
+use mcp_enclave::ctl;
+use mcp_enclave::devtuf::DevRepo;
 
 fn tmp(tag: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!(
-        "depote-tuf-{}-{}-{:x}",
+        "mcpe-tuf-{}-{}-{:x}",
         tag,
         std::process::id(),
         enclave_core::rng::u64() & 0xffff_ffff

@@ -1,0 +1,341 @@
+{
+  "schema_version": 1,
+  "authority_revision": "c4a0f303497216305370779ca4a44375891c6e67",
+  "scope": "Static mapping integrity; no Rust refinement or production acceptance.",
+  "slices": [
+    {
+      "id": "LAT-01",
+      "module": "TransportAdmission",
+      "status": "PARTIAL_MODEL_SOURCE_REFINEMENT_OPEN",
+      "profiles": {
+        "L1": "registry/cache/manual admission; no namespace-unwrap witness",
+        "L2": "QUIC/seed/cache",
+        "L3": "OHTTP/broker/cache; no plain fallback"
+      },
+      "requirements": [
+        {
+          "path": "docs/FEATURE_LEAN4_ADDITIONS.md",
+          "text": "## LAT-01: Cancellation, overlapping Wipes and successful admission"
+        },
+        {
+          "path": "docs/FEATURE_SWARM_SECURITY_PROFILES.md",
+          "text": "`SBR-09`"
+        }
+      ],
+      "rust_sources": [
+        "crates/enclave-swarm-syncd/src/service.rs",
+        "crates/enclave-core/src/ipc.rs"
+      ],
+      "rust_tests": [
+        "crates/enclave-swarm-syncd/tests/outbox_drain.rs",
+        "crates/enclave-swarm-syncd/tests/quic_download.rs"
+      ],
+      "theorems": [
+        "Enclave.TransportAdmission.arbitrary_history_preserves_counter_bounds",
+        "Enclave.TransportAdmission.last_serialized_wipe_controls_latch"
+      ],
+      "model_scope": "Checked counters and sticky Wipe guards; explicitly stronger atomic release interface plus current-release counterexamples.",
+      "remaining_gaps": [
+        "Non-atomic observation and check-to-journal/check-to-FD-send windows remain; desired atomic release is not current Rust.",
+        "Journaling is configuration-dependent; boot identity and physical erasure need separate correspondence."
+      ]
+    },
+    {
+      "id": "LAT-02",
+      "module": "SnapshotBrokerProtocol",
+      "status": "PARTIAL_MODEL_SOURCE_REFINEMENT_OPEN",
+      "profiles": {
+        "L1": "broker excluded; dispatch exclusion remains source obligation",
+        "L2": "broker excluded; dispatch exclusion remains source obligation",
+        "L3": "modeled owned/foreign/uncertain publication, original revoke authority and quiescence"
+      },
+      "requirements": [
+        {
+          "path": "docs/FEATURE_LEAN4_ADDITIONS.md",
+          "text": "## LAT-02: Broker ownership, crash cuts and deployment quiescence"
+        },
+        {
+          "path": "docs/THREAT_MODEL_STRIDE.md",
+          "text": "`X20`"
+        }
+      ],
+      "rust_sources": [
+        "crates/enclave-swarm-syncd/src/snapshot_broker.rs",
+        "crates/enclave-swarm-syncd/src/snapshot_publication.rs",
+        "crates/enclave-core/src/supervisor.rs"
+      ],
+      "rust_tests": [
+        "crates/enclave-swarm-syncd/tests/snapshot_publication.rs"
+      ],
+      "theorems": [
+        "Enclave.SnapshotBrokerProtocol.arbitrary_history_owned_platform",
+        "Enclave.SnapshotBrokerProtocol.foreign_eexist_never_owned",
+        "Enclave.SnapshotBrokerProtocol.quiesced_no_later_effect"
+      ],
+      "model_scope": "Single-target abstract platform observations; intent does not establish ownership.",
+      "remaining_gaps": [
+        "Real bytes, peer pins, storage, APFS and source simulation remain conditional.",
+        "Snapshot inode/closed-FD mmap-holder routing is missing; installed helper/entitlement evidence unavailable."
+      ]
+    },
+    {
+      "id": "LAT-03",
+      "module": "NamespaceKeyringProtocol",
+      "status": "PARTIAL_MODEL_SOURCE_REFINEMENT_OPEN",
+      "profiles": {
+        "L1": "actual factor policy; namespace unwrap rejects L1",
+        "L2": "dual custody/namespace lease",
+        "L3": "dual custody/namespace lease"
+      },
+      "requirements": [
+        {
+          "path": "docs/FEATURE_LEAN4_ADDITIONS.md",
+          "text": "## LAT-03: Namespace history, migration and durable anti-rollback"
+        },
+        {
+          "path": "docs/FEATURE_HARDWARE_CUSTODY_PROFILES.md",
+          "text": "L1"
+        }
+      ],
+      "rust_sources": [
+        "crates/enclave-custody-vaultd/src/cas_keyring.rs",
+        "crates/enclave-custody-vaultd/src/service.rs",
+        "crates/enclave-custody-vaultd/src/lease.rs",
+        "crates/enclave-crypto/src/namespace.rs",
+        "crates/enclave-core/src/sealed.rs"
+      ],
+      "rust_tests": [
+        "crates/enclave-custody-vaultd/tests/factor_matrix.rs",
+        "crates/enclave-custody-vaultd/tests/chained_ceremony.rs"
+      ],
+      "theorems": [
+        "Enclave.NamespaceKeyringProtocol.history_never_lost",
+        "Enclave.NamespaceKeyringProtocol.state_ahead_checkpoint_allows_old_authenticated_state",
+        "Enclave.NamespaceKeyringProtocol.disabled_history_denies_all_leases"
+      ],
+      "model_scope": "Separate history/floor/store/migration/ceremony/lease models, not a composed Rust protocol.",
+      "remaining_gaps": [
+        "Joint local rollback cannot be distinguished without a trusted external anchor; state/checkpoint crash counterexample retained.",
+        "Authenticated codecs, durable storage, genuine rewrap, engineer membership and hardware remain open."
+      ]
+    },
+    {
+      "id": "LAT-04",
+      "module": "SwarmAuthorization",
+      "status": "PARTIAL_MODEL_SOURCE_REFINEMENT_OPEN",
+      "profiles": {
+        "L1": "registry/local authorization separately specified",
+        "L2": "pre-seal supported checks; sealed QUIC wire/PoP",
+        "L3": "relay/gateway and local custody; no assumed QUIC channel"
+      },
+      "requirements": [
+        {
+          "path": "docs/FEATURE_LEAN4_ADDITIONS.md",
+          "text": "## LAT-04: Non-amplifying capabilities and actual channel binding"
+        },
+        {
+          "path": "docs/FEATURE_SWARM_SECURITY_PROFILES.md",
+          "text": "PROOF-L2-02"
+        }
+      ],
+      "rust_sources": [
+        "crates/enclave-swarm-syncd/src/transport/quic.rs",
+        "crates/enclave-swarm-syncd/src/transport/quic_seed.rs",
+        "crates/enclave-crypto/src/pop_biscuit.rs"
+      ],
+      "rust_tests": [
+        "crates/enclave-swarm-syncd/tests/quic_download.rs",
+        "crates/enclave-swarm-syncd/tests/l2_swarm.rs"
+      ],
+      "theorems": [
+        "Enclave.SwarmAuthorization.arbitrary_construction_never_amplifies",
+        "Enclave.SwarmAuthorization.admitted_wire_has_exact_pop_tuple",
+        "Enclave.SwarmAuthorization.revoked_peer_cannot_renew_after_any_history"
+      ],
+      "model_scope": "Supported positive-check pre-seal construction and serial sealed-wire/replay/revocation transitions.",
+      "remaining_gaps": [
+        "General Biscuit v3 Datalog/parser, signed-chain identity/exporter and full source/caller correspondence remain open.",
+        "Mathematical replay list is not the native bounded bitmap/TTL implementation; SEP signer/identity design remains separate."
+      ]
+    },
+    {
+      "id": "LAT-05",
+      "module": "TransportClosure",
+      "status": "PARTIAL_MODEL_SOURCE_REFINEMENT_OPEN",
+      "profiles": {
+        "L1": "verified plaintext; zero length permitted by bounded model",
+        "L2": "encrypted nonempty bytes",
+        "L3": "encrypted nonempty bytes and sealed handoff; registry fallback refused"
+      },
+      "requirements": [
+        {
+          "path": "docs/FEATURE_LEAN4_ADDITIONS.md",
+          "text": "## LAT-05: Whole closure, encrypted streams and bounded resources"
+        },
+        {
+          "path": "docs/FEATURE_SWARM_SECURITY_PROFILES.md",
+          "text": "`ADM-01`"
+        }
+      ],
+      "rust_sources": [
+        "crates/enclave-swarm-syncd/src/service.rs",
+        "crates/enclave-swarm-syncd/src/streaming.rs",
+        "crates/enclave-swarm-syncd/src/transport/oblivious.rs",
+        "crates/enclave-swarm-syncd/src/transport/quic.rs",
+        "crates/enclave-crypto/src/namespace.rs"
+      ],
+      "rust_tests": [
+        "crates/enclave-swarm-syncd/tests/admission.rs",
+        "crates/enclave-swarm-syncd/tests/l2l3_transport.rs",
+        "crates/enclave-swarm-syncd/tests/download_dispatch.rs"
+      ],
+      "theorems": [
+        "Enclave.TransportClosure.visible_certificate_has_exact_main_metadata",
+        "Enclave.TransportClosure.arbitrary_history_visible_certificate_integrity",
+        "Enclave.TransportClosure.l3_registry_fallback_refused"
+      ],
+      "model_scope": "Exact four-field main/coherent selected roots, direct eager set, logical certificates, resource reservations and owned rollback.",
+      "remaining_gaps": [
+        "Authenticated catalog/hash/chunks/cleanup are interfaces; no crypto, physical publication or universal Rust simulation.",
+        "Staged-byte bounds are not detached/canonical allocation or RSS; root-list order is not native FD order.",
+        "Model exact record equality does not impose identity of distinct native role/namespace records sharing content."
+      ]
+    },
+    {
+      "id": "LAT-06",
+      "module": "TransportStartup",
+      "status": "PARTIAL_MODEL_SOURCE_REFINEMENT_OPEN",
+      "profiles": {
+        "L1": "normal release/floors; monitor optional per current policy",
+        "L2": "required complete monitor before serving",
+        "L3": "required complete monitor and conservative no-listener snapshot"
+      },
+      "requirements": [
+        {
+          "path": "docs/FEATURE_LEAN4_ADDITIONS.md",
+          "text": "## LAT-06: Signed configuration, startup, monitoring and zero listeners"
+        },
+        {
+          "path": "docs/FEATURE_SWARM_SECURITY_PROFILES.md",
+          "text": "`SBR-11`"
+        }
+      ],
+      "rust_sources": [
+        "crates/enclave-swarm-syncd/src/entry.rs",
+        "crates/enclave-core/src/runtime.rs",
+        "crates/enclave-core/src/power.rs",
+        "crates/enclave-swarm-syncd/src/transport/ohttp_fetch.rs",
+        "crates/enclave-swarm-syncd/src/transport/oblivious.rs"
+      ],
+      "rust_tests": [
+        "crates/enclave-swarm-syncd/tests/config_provisioning.rs",
+        "crates/enclave-swarm-syncd/tests/listener_guard.rs"
+      ],
+      "theorems": [
+        "Enclave.TransportStartup.arbitrary_history_serving_has_startup_checks",
+        "Enclave.TransportStartup.canonical_failure_has_no_fallback",
+        "Enclave.TransportStartup.strict_profiles_require_complete_registration"
+      ],
+      "model_scope": "Canonical selection/current primitives, original checked startup permit preserved over histories; each fetch checks its supplied descriptor snapshot, not ongoing configuration/floor/monitor health.",
+      "remaining_gaps": [
+        "Identity/configuration/OS observation primitives and source refinement remain open; snapshots do not exclude future listeners.",
+        "GUI/supervisor pin, pre-confinement construction and detached worker lifetime gaps remain; hardware/native evidence separate."
+      ]
+    }
+  ],
+  "bounded_exact_main": {
+    "id": "L4G-10C",
+    "catalog_membership": "Separate implemented model slice; excluded from the 57 planned full-source slices.",
+    "contract": "docs/formal/lat05-exact-main-task-contract.md",
+    "starting_revision": "8a0756ab91eb4e77804360e4088f8d89b8d168af",
+    "solution_revision": "18fc116f4bc4f13695ec5c656383a14dd256227a"
+  },
+  "bounded_guard_increment": {
+    "authority_revision": "0832c2f23cdff635c21220db2b85399cc56b831e",
+    "scope": "Selected guard relations through trusted shallow translation; full source/caller/native refinement open.",
+    "contract": "docs/formal/transport-guard-source-contract.md",
+    "matrix": "docs/remediation/lean4-source-guards-20261113/requirement-code-test.csv",
+    "slices": [
+      {
+        "id": "SG-01",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.encrypt_guard_exact",
+          "Enclave.TransportGuardRefinement.encrypt_prefix_success_exact"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      },
+      {
+        "id": "SG-02",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.decrypt_guard_exact",
+          "Enclave.TransportGuardRefinement.decrypt_prefix_success_exact",
+          "Enclave.TransportGuardRefinement.accepted_encrypt_has_decrypt_geometry",
+          "Enclave.TransportGuardRefinement.accepted_decrypt_has_encrypt_geometry"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      },
+      {
+        "id": "SG-03",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.custody_guard_exact"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      },
+      {
+        "id": "SG-04",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.enumeration_guard_exact",
+          "Enclave.TransportGuardRefinement.enumeration_returns_complete_positive_records",
+          "Enclave.TransportGuardRefinement.enumeration_positive_observation_bridge",
+          "Enclave.TransportGuardRefinement.zero_item_refuses_before_success"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      },
+      {
+        "id": "SG-05",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.query_guard_exact",
+          "Enclave.TransportGuardRefinement.exact_query_positive_domain_bridge",
+          "Enclave.TransportGuardRefinement.zero_length_helper_is_distinct_from_positive_structure_model"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      },
+      {
+        "id": "SG-06",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.namespace_byte_exact",
+          "Enclave.TransportGuardRefinement.lowercase_hex_byte_exact",
+          "Enclave.TransportGuardRefinement.envelope_guard_exact"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      },
+      {
+        "id": "SG-07",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.monitor_success_preserves_payload",
+          "Enclave.TransportGuardRefinement.monitor_strict_error_preserves_payload",
+          "Enclave.TransportGuardRefinement.monitor_optional_exact",
+          "Enclave.TransportGuardRefinement.monitor_single_observation_threads_callback_state"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      },
+      {
+        "id": "SG-08",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.checked_add_exact",
+          "Enclave.TransportGuardRefinement.disk_reserve_exact",
+          "Enclave.TransportGuardRefinement.disk_overflow_has_exact_refusal"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      },
+      {
+        "id": "SG-09",
+        "theorems": [
+          "Enclave.TransportGuardRefinement.bounded_write_exact",
+          "Enclave.TransportGuardRefinement.accepted_write_length_and_contents"
+        ],
+        "status": "BOUNDED_GUARD_PROVED_TRUSTED_TRANSLATION"
+      }
+    ]
+  }
+}

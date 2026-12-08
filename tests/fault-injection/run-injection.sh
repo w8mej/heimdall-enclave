@@ -4,10 +4,7 @@
 set -eu
 
 cd "$(dirname "$0")/../.."
-[ "$(uname -s)" = Darwin ] || {
-	echo "run-injection.sh: run on macOS"
-	exit 1
-}
+[ "$(uname -s)" = Darwin ] || { echo "run-injection.sh: run on macOS"; exit 1; }
 
 CRASHER_BIN=".enclave-local/crasher/crasher"
 mkdir -p ".enclave-local/crasher"
@@ -27,9 +24,9 @@ echo "== 4. Running PAC corruption test (classified as Pac)"
 
 echo "== 5. Checking NVRAM enclave-hiq status"
 if [ "$(id -u)" -eq 0 ]; then
-	nvram -p | grep "enclave-hiq" || echo "enclave-hiq not yet set in NVRAM"
+  nvram -p | grep "enclave-hiq" || echo "enclave-hiq not yet set in NVRAM"
 else
-	echo "note: read NVRAM with sudo: sudo nvram -p | grep enclave-hiq"
+  echo "note: read NVRAM with sudo: sudo nvram -p | grep enclave-hiq"
 fi
 
 echo "== 6. Completed fault injection test run"

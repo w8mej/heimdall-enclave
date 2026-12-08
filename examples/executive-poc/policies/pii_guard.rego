@@ -20,7 +20,7 @@ import rego.v1
 #     action Custody::ReversibleTokenize for the named workflow (input.custody.reversible_tokenize).
 #
 # Regexes in check_violation() run in OPA (Go RE2 — no look-around). The DLP engine in
-# depot/auth_proxy.py applies stricter PCRE patterns; both are exercised by verify-enclave V08/V13.
+# mcp/auth_proxy.py applies stricter PCRE patterns; both are exercised by verify-enclave V08/V13.
 # Tests: policies/pii_guard_test.rego
 # ==============================================================================
 

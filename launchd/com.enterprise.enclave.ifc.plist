@@ -22,8 +22,8 @@
 		<string>/opt/enterprise/enclave/sandbox/ifc.sb</string>
 		<string>--policy-key-file</string>
 		<string>/var/db/enclave/ifc/ifc-policy.key</string>
-		<string>--depot-lock-file</string>
-		<string>/var/db/enclave/ifc/enclave-depot-lock.json</string>
+		<string>--mcp-lock-file</string>
+		<string>/var/db/enclave/ifc/enclave-mcp-lock.json</string>
 	</array>
 	<key>UserName</key>
 	<string>_enclaveifc</string>
@@ -71,6 +71,8 @@
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>MallocNanoZone</key>
+		<string>0</string>
+		<key>MallocLargeCache</key>
 		<string>0</string>
 	</dict>
 	<key>StandardOutPath</key>

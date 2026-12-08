@@ -58,6 +58,10 @@ fn native_display_acknowledges_once_and_revokes_without_ceremony_lock() {
 #[test]
 fn native_display_original_critical_deadline_prevents_any_late_bytes() {
     let (client, mut helper) = UnixStream::pair().unwrap();
+    // Before the peer closes: macOS refuses setsockopt (EINVAL) after.
+    helper
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
     let mut display = NativeHelperDisplay::new("/unused-fixture".into());
     *display.revocation.lock().unwrap() = Some(client.try_clone().unwrap());
     display.stream = Some(client);
@@ -67,8 +71,5 @@ fn native_display_original_critical_deadline_prevents_any_late_bytes() {
         .show_prepared(&[], &[0x81, 0x40])
         .unwrap_err()
         .is("DISPLAY_RELEASE_UNCERTAIN"));
-    helper
-        .set_read_timeout(Some(Duration::from_secs(1)))
-        .unwrap();
     assert_eq!(helper.read(&mut [0]).unwrap(), 0);
 }

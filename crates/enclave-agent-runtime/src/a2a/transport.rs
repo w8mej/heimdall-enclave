@@ -56,7 +56,7 @@ pub struct A2aServerConfig {
 pub struct A2aRequest {
     /// The sender-constrained PoPBiscuitWireV1 frame.
     pub wire: PopBiscuitWireV1,
-    /// Invoked tool name (e.g. `depot://cluster/query`).
+    /// Invoked tool name (e.g. `mcp://cluster/query`).
     pub tool_name: String,
     /// Target namespace (e.g. `dev-billing`).
     pub target_namespace: String,

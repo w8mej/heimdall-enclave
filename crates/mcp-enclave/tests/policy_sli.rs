@@ -11,7 +11,7 @@ use enclave_core::daemon::DaemonId;
 use enclave_core::error::EnclaveResult;
 use enclave_core::ipc::{from_cbor, peer_credentials, read_frame, to_cbor, write_frame, Reply};
 use enclave_core::profile::Profile;
-use depot_enclave::ctl::{ifc_policy_sli, Env, PolicySliExport};
+use mcp_enclave::ctl::{ifc_policy_sli, Env, PolicySliExport};
 
 #[derive(Debug)]
 struct NoDeclass;

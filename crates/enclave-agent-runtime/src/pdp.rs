@@ -89,7 +89,7 @@ impl VerifiedTokenCache {
     }
 }
 
-/// A tool call **as resolved by the service** from the signed depot lock, the
+/// A tool call **as resolved by the service** from the signed MCP lock, the
 /// heap and the enclave clock (GAP-04). No field is taken from an IPC peer.
 #[derive(Debug, Clone)]
 pub struct ToolCallRequest {
@@ -243,7 +243,7 @@ impl Pdp {
         snapshot
     }
 
-    /// Authorize one depot/A2A `tools/call`.
+    /// Authorize one MCP/A2A `tools/call`.
     pub fn authorize(
         &mut self,
         heap: &CapabilityHeap,

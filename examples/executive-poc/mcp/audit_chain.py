@@ -44,13 +44,7 @@ def _canonical(obj: Dict[str, Any]) -> str:
 
 
 class HashChainedAuditLog:
-    def __init__(
-        self,
-        path: str,
-        daemon_uid: int,
-        spiffe_id: str,
-        boot_epoch_id: Optional[str] = None,
-    ):
+    def __init__(self, path: str, daemon_uid: int, spiffe_id: str, boot_epoch_id: Optional[str] = None):
         self.path = path
         self.daemon_uid = daemon_uid
         self.spiffe_id = spiffe_id
@@ -74,9 +68,7 @@ class HashChainedAuditLog:
             return GENESIS, (GENESIS if _blake3 else None), 0
         return hashlib.sha256(last).hexdigest(), _b3(last), seq
 
-    def append(
-        self, payload: Dict[str, Any], rpc_seq_u64: Optional[int] = None
-    ) -> Dict[str, Any]:
+    def append(self, payload: Dict[str, Any], rpc_seq_u64: Optional[int] = None) -> Dict[str, Any]:
         with self._lock:
             self._seq += 1
             env = {
@@ -115,9 +107,7 @@ def chain_tip(path: str) -> Tuple[int, str]:
     return n, last
 
 
-def verify_chain(
-    path: str, anchor: Optional[Tuple[int, str]] = None
-) -> Tuple[bool, int, str]:
+def verify_chain(path: str, anchor: Optional[Tuple[int, str]] = None) -> Tuple[bool, int, str]:
     """Return (ok, entries_checked, message). With `anchor=(entries, tip_sha256)` from an earlier
     `chain_tip()`, the journal must still contain that exact entry at that position (detects tail
     truncation and rollback)."""
@@ -147,16 +137,8 @@ def verify_chain(
             n += 1
             if anchor is not None and n == anchor[0]:
                 if prev_sha != anchor[1]:
-                    return (
-                        False,
-                        n,
-                        f"line {lineno}: does not match anchored tip (rewritten history)",
-                    )
+                    return False, n, f"line {lineno}: does not match anchored tip (rewritten history)"
                 anchor_hit = True
     if not anchor_hit:
-        return (
-            False,
-            n,
-            f"journal has {n} entries; anchor expects >= {anchor[0]} (tail truncated)",
-        )
+        return False, n, f"journal has {n} entries; anchor expects >= {anchor[0]} (tail truncated)"
     return True, n, f"{n} entries verified"

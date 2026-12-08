@@ -93,9 +93,9 @@ pub enum ClientGatewayRequest {
     IngestTurnToolOutput {
         /// Runtime-minted turn ID.
         turn_id: String,
-        /// depot server name.
+        /// MCP server name.
         server: String,
-        /// depot tool name.
+        /// MCP tool name.
         tool_name: String,
         /// Live tools/list, checked against the signed lock.
         tools_list: String,
@@ -135,6 +135,21 @@ pub enum ClientGatewayRequest {
         /// What the bound model is asked to do.
         request: enclave_agent_runtime::model_turn::ModelTurnRequest,
     },
+    /// Take the `A2` session lease for this turn (one Touch ID; repeats
+    /// within the lease are served from it). B8.4: the installed route.
+    BeginSessionLease {
+        /// Runtime-minted turn ID.
+        turn_id: String,
+    },
+    /// `A3`-reveal one sealed handle this turn owns: custody runs the chained
+    /// ceremony and shows the value on the trusted display only. The caller
+    /// never receives the plaintext.
+    RevealTurnHandle {
+        /// Runtime-minted turn ID.
+        turn_id: String,
+        /// A handle this turn owns.
+        handle: String,
+    },
 }
 
 impl std::fmt::Debug for ClientGatewayRequest {
@@ -150,6 +165,8 @@ impl std::fmt::Debug for ClientGatewayRequest {
             Self::SsmIngestTurnHandles {..} => "SsmIngestTurnHandles",
             Self::SsmGenerateTurn {..} => "SsmGenerateTurn",
             Self::ModelGenerateTurn {..} => "ModelGenerateTurn",
+            Self::BeginSessionLease {..} => "BeginSessionLease",
+            Self::RevealTurnHandle {..} => "RevealTurnHandle",
         };
         f.debug_struct(operation).finish_non_exhaustive()
     }
@@ -251,6 +268,19 @@ pub enum ClientGatewayResponse {
     SsmIngested,
     /// MAC-verified opaque tool or model output.
     Handle(IfcEnvelopeV1),
+    /// An `A2` session lease approval.
+    SessionLeased {
+        /// `d_jcs` of the approved intent (hex).
+        d_jcs: String,
+        /// Factors custody reports as proven.
+        factors: Vec<String>,
+    },
+    /// A sealed handle was shown on the trusted display after an approved
+    /// `A3` ceremony; only the approved intent digest comes back.
+    Revealed {
+        /// `d_jcs` of the approved intent (hex).
+        d_jcs: String,
+    },
 }
 
 /// Simple sliding-window rate limiter per UID.
@@ -409,7 +439,7 @@ impl ClientGateway {
     /// makes no claim about already delivered bytes or another process's heap.
     pub fn revoke(&self)->EnclaveResult<()> {
         let _serial=self.release.lock().map_err(|_|err!(EIO,"GATEWAY_RELEASE_POISONED"))?;
-        let previous=self.generation.try_update(Ordering::SeqCst,Ordering::SeqCst,|value|Some(value.saturating_add(1)))
+        let previous=self.generation.fetch_update(Ordering::SeqCst,Ordering::SeqCst,|value|Some(value.saturating_add(1)))
             .map_err(|_|err!(EIO,"GATEWAY_GENERATION_UPDATE"))?;
         let current=previous.saturating_add(1);
         let calls=self.calls.lock().map_err(|_|err!(EIO,"GATEWAY_CALLS_POISONED"))?;
@@ -425,7 +455,7 @@ impl ClientGateway {
     fn call_ifc(&self, request:IfcRequest, captured:u64, timeout:Duration)->EnclaveResult<IfcResponse> {
         let request=SensitiveIfc(request);self.check_generation(captured)?;
         let client=self.connect_ifc()?;let control=client.cancellation_stream()?;
-        let id=self.next_call.try_update(Ordering::SeqCst,Ordering::SeqCst,|value|value.checked_add(1))
+        let id=self.next_call.fetch_update(Ordering::SeqCst,Ordering::SeqCst,|value|value.checked_add(1))
             .map_err(|_|err!(EACCES,"GATEWAY_CALL_ID_EXHAUSTED"))?;
         {let mut calls=self.calls.lock().map_err(|_|err!(EIO,"GATEWAY_CALLS_POISONED"))?;self.check_generation(captured)?;calls.insert(id,(captured,control));}
         let _call=ActiveCall{calls:&self.calls,id};
@@ -558,6 +588,18 @@ impl ClientGateway {
                 let request=IfcRequest::ModelGenerateTurn{turn_id:turn_id.clone(),request:request.clone()};
                 match self.call_ifc(request,captured,enclave_core::ipc::IO_TIMEOUT)?{IfcResponse::Handle(env)=>Ok(ClientGatewayResponse::Handle(env)),other=>return Err(unexpected_reply(other)),}
             },
+            // B8.4: the installed route to the turn's A2 lease and A3 reveal.
+            // UID 704 rechecks ingress, turn and handle ownership and refuses
+            // C4; custody runs the ceremony and the trusted display.
+            ClientGatewayRequest::BeginSessionLease{turn_id}=>{
+                self.owned(&peer,turn_id)?;
+                match self.call_ifc(IfcRequest::BeginSessionLease{turn_id:turn_id.clone()},captured,enclave_core::ipc::IO_TIMEOUT)?{IfcResponse::SessionLeased{d_jcs,factors}=>Ok(ClientGatewayResponse::SessionLeased{d_jcs,factors}),other=>return Err(unexpected_reply(other)),}
+            },
+            ClientGatewayRequest::RevealTurnHandle{turn_id,handle}=>{
+                self.owned(&peer,turn_id)?;
+                if handle.is_empty()||handle.len()>256{fail!(EINVAL,"GATEWAY_HANDLE_BOUNDS");}
+                match self.call_ifc(IfcRequest::RevealTurnHandle{turn_id:turn_id.clone(),handle:handle.clone()},captured,enclave_core::ipc::IO_TIMEOUT)?{IfcResponse::Revealed{d_jcs}=>Ok(ClientGatewayResponse::Revealed{d_jcs}),other=>return Err(unexpected_reply(other)),}
+            },
         }?;
         if let Err(error)=self.attach_reply_fence(captured) {wipe_gateway_reply(&mut response);return Err(error);}
         Ok(response)
@@ -617,6 +659,34 @@ mod console_tests {
         g.turns.lock().unwrap().clear();
         assert!(g.admit_session(&owner,true).is_err());
         // This unit tests session decisions; it does not attest Darwin code identity.
+    }
+
+    /// B8.4: the installed lease and reveal are turn-owner operations. Another
+    /// process of the same console user cannot lease or reveal the turn; the
+    /// owner's request passes the gateway (here it then fails to reach the
+    /// absent runtime).
+    #[test]
+    fn only_the_turn_owner_may_lease_or_reveal() {
+        let me = enclave_core::ipc::geteuid();
+        let console = Arc::new(MutableConsole(AtomicU32::new(me)));
+        let mut g = ClientGateway::new("/unused".into(), "/unused/runtime.sock".into(), 60, Duration::from_secs(60), true);
+        g.console = console;
+        let mut owner = PeerCredentials::local(me, 20); owner.pid = Some(42);
+        let mut other = owner.clone(); other.pid = Some(43);
+        g.turns.lock().unwrap().insert("fixture".into(), owner.clone());
+        g.turn_generations.lock().unwrap().insert("fixture".into(), g.generation.load(Ordering::SeqCst));
+        let lease = || ClientGatewayRequest::BeginSessionLease { turn_id: "fixture".into() };
+        let reveal = || ClientGatewayRequest::RevealTurnHandle { turn_id: "fixture".into(), handle: "h".into() };
+        for request in [lease(), reveal()] {
+            let error = g.handle_request(&other, request).unwrap_err();
+            assert!(error.is("GATEWAY_TURN_OWNER_REJECTED"), "{error:?}");
+        }
+        for request in [lease(), reveal()] {
+            let error = g.handle_request(&owner, request).unwrap_err();
+            assert!(!error.is("GATEWAY_TURN_OWNER_REJECTED"), "the owner passes the gateway: {error:?}");
+        }
+        let error = g.handle_request(&owner, ClientGatewayRequest::RevealTurnHandle { turn_id: "fixture".into(), handle: String::new() }).unwrap_err();
+        assert!(error.is("GATEWAY_HANDLE_BOUNDS"), "{error:?}");
     }
 }
 

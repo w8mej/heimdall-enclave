@@ -7,8 +7,8 @@ use enclave_core::{codesign::{self, CodeRequirement}, error::EnclaveResult,
     ipc::Client, secret::SecretBytes, err, fail};
 use crate::{biometric::DeadlineHelperStream, service::HumanDisplay};
 
-const READY: &[u8] = b"depotMDISP/READY/1\0";
-const SHOWN: &[u8] = b"depotMDISP/SHOWN/1\0";
+const READY: &[u8] = b"MCPMDISP/READY/1\0";
+const SHOWN: &[u8] = b"MCPMDISP/SHOWN/1\0";
 
 /// Per-console native display. A connected receiver is never authority by itself;
 /// custody still checks its lifecycle generation while holding the release serial.
@@ -43,15 +43,44 @@ fn acknowledgement(stream: &mut DeadlineHelperStream, kind: &[u8], nonce: &[u8; 
     Ok(())
 }
 
+/// Close the trusted display's connection. A peer that already hung up
+/// (the helper closes the sheet itself on a screen lock) leaves the display
+/// revoked; macOS then answers `shutdown` with `ENOTCONN`. Before, that was
+/// reported as unconfirmed, failing custody's lock wipe, and the supervisor
+/// killed custody mid-ceremony (B8.4).
+fn revoke_display(stream: &std::os::unix::net::UnixStream) -> EnclaveResult<()> {
+    match stream.shutdown(std::net::Shutdown::Both) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotConnected => Ok(()),
+        Err(_) => fail!(EIO, "DISPLAY_REVOCATION_UNCONFIRMED"),
+    }
+}
+
+#[cfg(test)]
+mod revoke_tests {
+    use super::*;
+
+    #[test]
+    fn a_display_whose_helper_already_hung_up_is_revoked() {
+        let (live, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        revoke_display(&live).unwrap();
+        revoke_display(&live).unwrap();
+        let (closed, gone) = std::os::unix::net::UnixStream::pair().unwrap();
+        drop(gone);
+        revoke_display(&closed).unwrap();
+        drop(peer);
+    }
+}
+
 impl HumanDisplay for NativeHelperDisplay {
     fn revocation_handle(&self) -> Option<std::sync::Arc<dyn Fn() -> EnclaveResult<()> + Send + Sync>> {
         let control = self.revocation.clone();
         Some(std::sync::Arc::new(move || {
             let stream = control.lock().map_err(|_| err!(EIO, "DISPLAY_REVOCATION_LOCK"))?.take();
-            if let Some(stream) = stream {
-                stream.shutdown(std::net::Shutdown::Both).map_err(|_| err!(EIO, "DISPLAY_REVOCATION_UNCONFIRMED"))?;
+            match stream {
+                Some(stream) => revoke_display(&stream),
+                None => Ok(()),
             }
-            Ok(())
         }))
     }
 

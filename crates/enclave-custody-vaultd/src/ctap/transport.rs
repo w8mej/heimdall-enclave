@@ -3,6 +3,10 @@
 //!
 //! * `hid` (default): the physical key over IOKit HID, seized
 //!   (`kIOHIDOptionsTypeSeizeDevice`). Needs the `macos-hid` build.
+//! * `relay:<socket-dir>`: the physical key through the console user's
+//!   `enclave-intent` relay ([`super::relay`]). Installed custody runs as
+//!   `_piivault`, which macOS refuses IOKit HID (`kIOReturnNotPrivileged`).
+//!   Never `L3`: a relay reports no USB topology.
 //! * `emulated:<socket>`: the out-of-process CTAPHID emulator
 //!   ([`super::emulator`]). Only in a `ctap-emulator` build. The server must
 //!   run as the emulator account, `_enclavefido` (UID 706), or as the dev UID
@@ -39,6 +43,8 @@ pub enum Transport {
     Hid,
     /// The CTAPHID emulator at this socket.
     Emulated(std::path::PathBuf),
+    /// The console-session relay under this mesh socket directory.
+    Relay(std::path::PathBuf),
 }
 
 impl Transport {
@@ -48,6 +54,7 @@ impl Transport {
     pub fn parse(s: &str) -> EnclaveResult<Self> {
         match s.split_once(':') {
             None if s == "hid" => Ok(Self::Hid),
+            Some(("relay", p)) if p.starts_with('/') => Ok(Self::Relay(p.into())),
             Some(("emulated", p)) if !p.is_empty() => {
                 if cfg!(feature = "ctap-emulator") {
                     Ok(Self::Emulated(p.into()))
@@ -62,7 +69,7 @@ impl Transport {
             _ => fail!(
                 EINVAL,
                 "YUBIKEY_TRANSPORT_INVALID",
-                "expected `hid` or `emulated:<socket>`, got {s:?}"
+                "expected `hid`, `relay:<socket-dir>` or `emulated:<socket>`, got {s:?}"
             ),
         }
     }
@@ -73,6 +80,7 @@ impl Transport {
         match self {
             Self::Hid => open_hid(None),
             Self::Emulated(p) => open_emulated(p, server_uid),
+            Self::Relay(dir) => Ok(open_relay(dir, None)),
         }
     }
     /// Select by the enrolled model AAGUID; no credential/key-agreement traffic
@@ -85,6 +93,8 @@ impl Transport {
         match self {
             Self::Hid => open_hid(Some(aaguid)),
             Self::Emulated(p) => select_device(vec![open_emulated(p, server_uid)?], Some(aaguid)),
+            // The relay checks the enrolled model on every (re)connection.
+            Self::Relay(dir) => Ok(open_relay(dir, Some(*aaguid))),
         }
     }
 }
@@ -133,6 +143,16 @@ fn open_hid(_expected: Option<&[u8; 16]>) -> EnclaveResult<Box<dyn HidDevice + S
     )
 }
 
+/// Never fails: a relay absent now (custody starts before login) is reached
+/// at the first transaction, and again after the session or key changes.
+fn open_relay(socket_dir: &std::path::Path, aaguid: Option<[u8; 16]>) -> Box<dyn HidDevice + Send> {
+    Box::new(super::relay_reconnect::ReconnectingRelay::open(
+        socket_dir,
+        std::time::Duration::from_secs(30),
+        aaguid,
+    ))
+}
+
 #[cfg(feature = "ctap-emulator")]
 fn open_emulated(p: &std::path::Path, server_uid: u32) -> EnclaveResult<Box<dyn HidDevice + Send>> {
     Ok(Box::new(super::emulator::SocketHidDevice::connect(
@@ -153,6 +173,16 @@ fn open_emulated(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_relay_transport() {
+        assert_eq!(
+            Transport::parse("relay:/var/run/enclave").unwrap(),
+            Transport::Relay("/var/run/enclave".into())
+        );
+        assert!(Transport::parse("relay:").is_err());
+        assert!(Transport::parse("relay:relative/dir").is_err());
+    }
 
     #[test]
     fn parse_transport() {

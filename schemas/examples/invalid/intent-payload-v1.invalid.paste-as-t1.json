@@ -11,7 +11,11 @@
   "boot_epoch_id": "6fe7229d-f77c-47ec-b370-69c20118296e",
   "ts_utc_ms": 1762308012405,
   "custody_grant": "none",
-  "required_factors": ["SEP_WORKLOAD_KEY", "TOUCH_ID_COREAUTHUI", "YUBIKEY_UP"],
+  "required_factors": [
+    "SEP_WORKLOAD_KEY",
+    "TOUCH_ID_COREAUTHUI",
+    "YUBIKEY_UP"
+  ],
   "user_turn": {
     "directive_short": "x",
     "attachments": [

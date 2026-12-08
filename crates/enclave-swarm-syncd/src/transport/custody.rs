@@ -55,6 +55,23 @@ impl IpcNamespaceCustody {
 }
 impl NamespaceCustody for IpcNamespaceCustody {
     fn unwrap(&self,key:&WrappedNamespaceKey)->EnclaveResult<NamespaceRelease> {
+        // Diagnostics (B8.2): when CAS asks custody for a key lease and what
+        // came back. Namespace and epoch only, never key material.
+        let started=std::time::Instant::now();
+        eprintln!("L2_LEASE_REQUEST unix={} ns={} epoch={}",enclave_crypto::time::now_unix(),key.namespace,key.epoch);
+        let outcome=self.unwrap_inner(key);
+        match &outcome {
+            Ok(_)=>eprintln!("L2_LEASE_GRANTED unix={} ns={} elapsed_ms={}",enclave_crypto::time::now_unix(),key.namespace,started.elapsed().as_millis()),
+            Err(e)=>eprintln!("L2_LEASE_REFUSED unix={} ns={} elapsed_ms={} reason={}",enclave_crypto::time::now_unix(),key.namespace,started.elapsed().as_millis(),e.reason),
+        }
+        outcome
+    }
+    fn revalidate(&self,lease:&CasKeyLease)->EnclaveResult<()> {self.revalidate_inner(lease)}
+    fn revalidate_for_release(&self,lease:&CasKeyLease)->EnclaveResult<()> {self.revalidate_for_release_inner(lease)}
+    fn validate_local_release(&self,lease:&CasKeyLease)->EnclaveResult<()> {self.validate_local_release_inner(lease)}
+}
+impl IpcNamespaceCustody {
+    fn unwrap_inner(&self,key:&WrappedNamespaceKey)->EnclaveResult<NamespaceRelease> {
         let mut client=self.args.connect(DaemonId::CustodyVault)?;
         let mut expected_membership=None;
         let request=match (self.args.get("enterprise-principal"),self.args.get("enterprise-key-seed-file")) {
@@ -83,16 +100,16 @@ impl NamespaceCustody for IpcNamespaceCustody {
             _=>Err(err!(EACCES,"NAMESPACE_CUSTODY_RESPONSE")),
         }
     }
-    fn revalidate_for_release(&self,lease:&CasKeyLease)->EnclaveResult<()> {
+    fn revalidate_for_release_inner(&self,lease:&CasKeyLease)->EnclaveResult<()> {
         let requirement=(!self.args.dev_same_uid).then(||enclave_core::codesign::CodeRequirement::daemon(DaemonId::CustodyVault));
         let mut client=enclave_core::ipc::Client::connect_verified_deadline(&self.args.socket_path(DaemonId::CustodyVault),self.args.expected_uid(DaemonId::CustodyVault),requirement.as_ref(),std::time::Duration::from_secs(1))?;
         client.set_timeout(Some(std::time::Duration::from_secs(1)))?;
         match client.call(&VaultRequest::CheckCasKeyLease(lease.clone()))? {VaultResponse::CasKeyLeaseValid=>self.local_membership(lease,true),_=>Err(err!(EACCES,"NAMESPACE_CUSTODY_RESPONSE"))}
     }
 
-    fn revalidate(&self,lease:&CasKeyLease)->EnclaveResult<()> {
+    fn revalidate_inner(&self,lease:&CasKeyLease)->EnclaveResult<()> {
         let mut client=self.args.connect(DaemonId::CustodyVault)?;
         match client.call(&VaultRequest::CheckCasKeyLease(lease.clone()))? {VaultResponse::CasKeyLeaseValid=>self.local_membership(lease,true),_=>Err(err!(EACCES,"NAMESPACE_CUSTODY_RESPONSE"))}
     }
-    fn validate_local_release(&self,lease:&CasKeyLease)->EnclaveResult<()> {self.local_membership(lease,false)}
+    fn validate_local_release_inner(&self,lease:&CasKeyLease)->EnclaveResult<()> {self.local_membership(lease,false)}
 }

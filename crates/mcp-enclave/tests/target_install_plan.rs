@@ -2,7 +2,7 @@
 //! never native signatures, independent provenance or installed acceptance.
 use std::path::{Path, PathBuf};
 use enclave_core::{deployment::*, Profile};
-use depot_enclave::deploy::target_plan::{describe, prepare};
+use mcp_enclave::deploy::target_plan::{describe, prepare};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -27,7 +27,7 @@ fn target(profile: Profile, role: DeploymentRole) -> DeploymentTarget {
 fn descriptor_hash(t:&DeploymentTarget)->String {hex::encode(Sha256::digest(serde_json::to_vec(t).unwrap()))}
 fn inventory(t:&DeploymentTarget)->Value {
     let mut paths=vec!["codesign-pins.json".to_owned()];
-    for binary in ["depot-enclave","enclave-model-runnerd","enclave-swarm-syncd","enclave-apfs-broker",
+    for binary in ["mcp-enclave","enclave-model-runnerd","enclave-swarm-syncd","enclave-apfs-broker",
         "enclave-agent-runtime","enclave-zk-auditor","enclave-cdp-browser","enclave-client-gateway","enclave-intent"] {
         paths.push(format!("bin/{binary}"));
     }
@@ -46,7 +46,7 @@ fn inventory(t:&DeploymentTarget)->Value {
     }
     for name in ["root.json","timestamp.json","snapshot.json","targets.json","enclave-host-config.json",
         "enclave-policy.cedar.v1.json","vk_manifest.json","enclave-distribution-v1.json",
-        "fido-mds-allowlist.json","custody-envelope-policy-v1.json"] {paths.push(format!("tuf/repo/{name}"));}
+        "enclave-calib-eval-v1.jsonl","enclave-rollup-trust-v1.json","fido-mds-allowlist.json","custody-envelope-policy-v1.json"] {paths.push(format!("tuf/repo/{name}"));}
     paths.sort();
     json!({"version":1,"kind":"depot-first-touch-artifact-inventory","target_id":t.target_id,"profile":t.profile,
         "signing_identity_mode":t.signing_identity_mode,"deployment_config_sha256":descriptor_hash(t),
@@ -71,7 +71,7 @@ fn both_roles_and_profiles_have_exact_inert_destinations_and_preservation() {
             assert_eq!(p["external_provenance"],"UNKNOWN");assert_eq!(p["missing_required_files"],json!([]));
             let copies=p["copies"].as_array().unwrap();
             for (source,destination,mode) in [
-                ("bin/depot-enclave",t.layout.binary_dir.join("depot-enclave"),"0755"),
+                ("bin/mcp-enclave",t.layout.binary_dir.join("mcp-enclave"),"0755"),
                 ("EnclaveCustody.app/Contents/MacOS/enclave-custody-vaultd",t.layout.custody_bundle.join("Contents/MacOS/enclave-custody-vaultd"),"0755"),
                 ("EnclaveOIDC.app/Contents/Info.plist",t.layout.support_root.join("EnclaveOIDC.app/Contents/Info.plist"),"0644"),
                 ("codesign-pins.json",t.codesign_pins_file.clone(),"0644"),
@@ -116,7 +116,7 @@ fn schema_refuses_unknown_duplicate_missing_and_per_file_authority_fields() {
 #[test]
 fn path_escape_alias_unsorted_private_emulator_and_other_namespace_are_refused() {
     let t=target(Profile::L2,DeploymentRole::DedicatedTest);let good=inventory(&t);
-    for path in ["../escape","/absolute","bin//depot-enclave","bin/./depot-enclave","bin/depot-enclave",
+    for path in ["../escape","/absolute","bin//mcp-enclave","bin/./mcp-enclave","bin/MCP-enclave",
         "bin/enclave-fido-emulator","tuf/keys/keys.json","launchd/com.enterprise.enclave.cas.plist",
         "EnclaveOIDC.app/Contents/secret.key","tuf/repo/00.root.json","tuf/repo/2147483648.root.json"] {
         let mut v=good.clone();v["files"][0]["path"]=json!(path);
@@ -135,7 +135,7 @@ fn file_sizes_hashes_counts_and_pin_binding_are_enforced() {
     let mut v=good.clone();v["codesign_pins_sha256"]=json!("d".repeat(64));refused(&t,&v);
     let mut v=good.clone();v["files"]=json!([]);refused(&t,&v);
     let mut v=good.clone();v["files"]=json!(vec![good["files"][0].clone();4097]);refused(&t,&v);
-    for path in ["codesign-pins.json","bin/depot-enclave"] {let mut v=good.clone();
+    for path in ["codesign-pins.json","bin/mcp-enclave"] {let mut v=good.clone();
         v["files"].as_array_mut().unwrap().retain(|f|f["path"]!=path);refused(&t,&v);}
     let mut v=good.clone();
     v["files"].as_array_mut().unwrap().iter_mut().find(|f|f["path"]=="fido-mds/yubico.json").unwrap()["size"]=json!(16*1024*1024+1);
@@ -155,7 +155,7 @@ fn bounded_public_root_rotations_are_retained_without_overwriting_authority() {
 #[test]
 fn partial_payload_reports_missing_files_without_claiming_readiness() {
     let t=target(Profile::L2,DeploymentRole::DedicatedTest);let mut v=inventory(&t);
-    v["files"].as_array_mut().unwrap().retain(|f|["bin/depot-enclave","codesign-pins.json"].contains(&f["path"].as_str().unwrap()));
+    v["files"].as_array_mut().unwrap().retain(|f|["bin/mcp-enclave","codesign-pins.json"].contains(&f["path"].as_str().unwrap()));
     let p=report(&t,&v);assert!(p["missing_required_files"].as_array().unwrap().len()>20);
     assert_eq!(p["apply_supported"],false);assert_eq!(p["readiness"],"NOT_QUALIFIED");
 }
@@ -205,7 +205,7 @@ fn case_aliases_cannot_hide_payload_authority_state_or_directory_collisions() {
     let p=report(&t,&inventory(&t));
     let paths=p["directories"].as_array().unwrap().iter().map(|d|d["path"].as_str().unwrap().to_ascii_lowercase()).collect::<Vec<_>>();
     assert_eq!(paths.len(),paths.iter().collect::<std::collections::BTreeSet<_>>().len());
-    assert!(p["copies"].as_array().unwrap().iter().any(|c|c["destination"]=="/LIBRARY/Customdepot/bin/depot-enclave"));
+    assert!(p["copies"].as_array().unwrap().iter().any(|c|c["destination"]=="/LIBRARY/Customdepot/bin/mcp-enclave"));
 }
 #[test]
 fn l2_cannot_publish_an_l3_broker_job() {
@@ -216,7 +216,7 @@ fn l2_cannot_publish_an_l3_broker_job() {
 #[test]
 fn cli_requires_protected_selection_and_exposes_no_apply_option() {
     for extra in [vec![],vec!["--apply"]] {
-        let output=std::process::Command::new(env!("CARGO_BIN_EXE_depot-enclave"))
+        let output=std::process::Command::new(env!("CARGO_BIN_EXE_mcp-enclave"))
             .args(["launchd","deployment-install-plan"]).args(&extra).output().unwrap();
         assert!(!output.status.success());assert!(output.stdout.is_empty());
         let stderr=String::from_utf8_lossy(&output.stderr);
@@ -252,7 +252,7 @@ fn protected_inventory_plan_preserves_old_pins_and_rejects_changed_context() {
     assert_eq!(plan.candidate_codesign_pins_sha256,"c".repeat(64));
     assert_ne!(plan.candidate_codesign_pins_sha256,hex::encode(Sha256::digest(pins)));
     assert_eq!(fs::read(&t.codesign_pins_file).unwrap(),pins);
-    assert!(!t.layout.binary_dir.join("depot-enclave").exists());
+    assert!(!t.layout.binary_dir.join("mcp-enclave").exists());
     let mut changed=fs::read(&config).unwrap();changed.push(b'\n');fs::write(&config,changed).unwrap();
     assert!(prepare(&checked).unwrap_err().is("DEPLOYMENT_CHANGED"));
     assert_eq!(fs::read(&t.codesign_pins_file).unwrap(),pins);

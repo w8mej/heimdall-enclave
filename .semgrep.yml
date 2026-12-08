@@ -1,0 +1,23 @@
+# .semgrep.yml - Local Semgrep Configuration & False Positive Suppressions
+# depot Enclave Architecture - Security & SAST Ruleset
+#
+# False Positive Validations:
+# 1. rust.lang.security.temp-dir.temp-dir:
+#    - All occurrences are in unit test harnesses creating randomized test paths:
+#      temp_dir().join(format!("depot-...-{}", rng::u64())).
+#    - No production secrets or enclave state are written to predictable paths in /tmp.
+# 2. rust.lang.security.args.args:
+#    - std::env::args() in DaemonArgs::from_env() parses daemon CLI configuration flags.
+#    - Peer authentication & authorization strictly use kernel audit tokens and macOS peer tokens.
+# 3. rust.lang.security.current-exe.current-exe:
+#    - std::env::current_exe() in ctl.rs locates companion daemon binaries for process supervision.
+#    - In darwin_sep.rs, it is used in a developer hardware diagnostics spike helper.
+#    - Neither is used for authorization decisions.
+# 4. rust.lang.security.unsafe-usage.unsafe-usage:
+#    - The depot enclave runtime interacts directly with Darwin kernel APIs:
+#      POSIX SCM_RIGHTS descriptor passing, mmap/mlock guarded memory, IOKit HID USB,
+#      macOS Security.framework, CoreFoundation, and volatile memory scrubbing.
+#    - All FFI blocks are audited and bounded by design.
+# 5. python.lang.security.audit.insecure-file-permissions.insecure-file-permissions:
+#    - Tests create temporary executable shims/probes in test tempdirs requiring 0o755.
+rules: []

@@ -1,0 +1,1409 @@
+{
+  "schema_version": 2,
+  "purpose": "Future task specifications; not implemented or Harbor-validated tasks.",
+  "baseline": "source-guards-baseline-20261113.json",
+  "common_acceptance": "README.md",
+  "original_area_count": 20,
+  "fully_closed_original_areas": 0,
+  "planned_slice_count": 57,
+  "areas": [
+    {
+      "number": 1,
+      "title": "Execution tickets and durable replay",
+      "specification": "01-tickets-replay.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-tool-host/src/ticket.rs",
+        "crates/enclave-tool-host/src/replay.rs",
+        "crates/enclave-tool-host/src/host.rs",
+        "crates/enclave-tool-host/tests/durable_tickets.rs",
+        "proofs/lean4/Enclave/TicketProtocol.lean"
+      ],
+      "slices": [
+        "L4G-01A",
+        "L4G-01B"
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Delegation authority and service conservation",
+      "specification": "02-delegation.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-agent-runtime/src/delegation.rs",
+        "crates/enclave-agent-runtime/src/pdp.rs",
+        "crates/enclave-agent-runtime/src/service.rs",
+        "crates/enclave-crypto/src/pop_biscuit.rs",
+        "crates/enclave-agent-runtime/tests/conjunctive_pdp.rs",
+        "proofs/lean4/Enclave/DelegationAccounting.lean"
+      ],
+      "slices": [
+        "L4G-02A",
+        "L4G-02B"
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Authenticated capability resolution and provenance",
+      "specification": "03-capability-heap.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-agent-runtime/src/heap.rs",
+        "crates/enclave-agent-runtime/src/turn.rs",
+        "crates/enclave-agent-runtime/src/service.rs",
+        "crates/enclave-agent-runtime/tests/service_boundary.rs",
+        "proofs/lean4/Enclave/CapabilityProtocol.lean",
+        "proofs/lean4/Enclave/HeapAccounting.lean",
+        "crates/enclave-core/src/ifc_envelope.rs"
+      ],
+      "slices": [
+        "L4G-03A",
+        "L4G-03B"
+      ]
+    },
+    {
+      "number": 4,
+      "title": "Complete semantics of the admitted Starlark subset",
+      "specification": "04-starlark.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-agent-runtime/src/plan/ast_check.rs",
+        "crates/enclave-agent-runtime/src/plan/interpreter.rs",
+        "crates/enclave-agent-runtime/tests/plan_interpreter.rs",
+        "proofs/lean4/Enclave/PlanSafety.lean"
+      ],
+      "slices": [
+        "L4G-04A",
+        "L4G-04B"
+      ]
+    },
+    {
+      "number": 5,
+      "title": "Real IFC and literal provenance",
+      "specification": "05-ifc.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-agent-runtime/src/service.rs",
+        "crates/enclave-agent-runtime/src/heap.rs",
+        "crates/enclave-core/src/label.rs",
+        "crates/enclave-core/src/ifc_envelope.rs",
+        "crates/enclave-agent-runtime/tests/service_boundary.rs",
+        "proofs/lean4/Enclave/TraceNoninterference.lean",
+        "crates/enclave-agent-runtime/src/plan/interpreter.rs"
+      ],
+      "slices": [
+        "L4G-05A",
+        "L4G-05B",
+        "L4G-05C"
+      ]
+    },
+    {
+      "number": 6,
+      "title": "Cedar/Biscuit authorization and policy snapshots",
+      "specification": "06-authorization.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-agent-runtime/src/pdp.rs",
+        "crates/enclave-agent-runtime/src/cedar_engine.rs",
+        "crates/enclave-crypto/src/pop_biscuit_facts.rs",
+        "crates/enclave-agent-runtime/tests/cedar_hot_swap.rs",
+        "proofs/lean4/Enclave/AuthorizationProtocol.lean"
+      ],
+      "slices": [
+        "L4G-06A",
+        "L4G-06B"
+      ]
+    },
+    {
+      "number": 7,
+      "title": "DPoP normalization and replay",
+      "specification": "07-dpop.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-crypto/src/dpop.rs",
+        "crates/enclave-crypto/src/replay.rs",
+        "crates/enclave-crypto/tests/dpop_iat_overflow.rs",
+        "crates/enclave-crypto/tests/dpop_replay_partition.rs",
+        "proofs/lean4/Enclave/DpopProtocol.lean"
+      ],
+      "slices": [
+        "L4G-07A",
+        "L4G-07B"
+      ]
+    },
+    {
+      "number": 8,
+      "title": "Authenticated TUF and persistent root rotation",
+      "specification": "08-tuf.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-crypto/src/tuf.rs",
+        "crates/enclave-crypto/src/canonical_json.rs",
+        "crates/enclave-crypto/tests/tuf_interop.rs",
+        "proofs/lean4/Enclave/TufProtocol.lean",
+        "crates/enclave-swarm-syncd/src/snapshot.rs"
+      ],
+      "slices": [
+        "L4G-08A",
+        "L4G-08B"
+      ]
+    },
+    {
+      "number": 9,
+      "title": "Authenticated ledger contents and crash-safe storage",
+      "specification": "09-ledger.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-core/src/audit.rs",
+        "crates/enclave-core/src/fsutil.rs",
+        "crates/enclave-zk-auditor/src/witness.rs",
+        "proofs/lean4/Enclave/LedgerProtocol.lean",
+        "services/ledger-gateway/src/ledger.rs",
+        "services/ledger-gateway/src/lib.rs",
+        "services/ledger-gateway/tests/f92_replay_and_order.rs",
+        "crates/enclave-tool-host/src/replay.rs"
+      ],
+      "slices": [
+        "L4G-09A",
+        "L4G-09B"
+      ]
+    },
+    {
+      "number": 10,
+      "title": "Artifact publication and revocation",
+      "specification": "10-artifact-admission.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-swarm-syncd/src/admission.rs",
+        "crates/enclave-swarm-syncd/src/service.rs",
+        "crates/enclave-swarm-syncd/src/cas.rs",
+        "crates/enclave-swarm-syncd/src/revocation.rs",
+        "crates/enclave-swarm-syncd/tests/admission.rs",
+        "proofs/lean4/Enclave/ArtifactProtocol.lean"
+      ],
+      "slices": [
+        "L4G-10A",
+        "L4G-10B"
+      ]
+    },
+    {
+      "number": 11,
+      "title": "Cancellation generations and output/wipe integration",
+      "specification": "11-cancellation.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-agent-runtime/src/flow_fsm.rs",
+        "crates/enclave-agent-runtime/src/service.rs",
+        "crates/enclave-agent-runtime/src/entry.rs",
+        "crates/enclave-model-runnerd/src/service.rs",
+        "crates/enclave-core/src/power.rs",
+        "proofs/lean4/Enclave/LifecycleProtocol.lean"
+      ],
+      "slices": [
+        "L4G-11A",
+        "L4G-11B"
+      ]
+    },
+    {
+      "number": 12,
+      "title": "Custody ceremonies, durable replay and leases",
+      "specification": "12-custody.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-custody-vaultd/src/ceremony.rs",
+        "crates/enclave-custody-vaultd/src/lease.rs",
+        "crates/enclave-custody-vaultd/src/service.rs",
+        "crates/enclave-custody-vaultd/tests/chained_ceremony.rs",
+        "crates/enclave-custody-vaultd/tests/hw_sep.rs",
+        "proofs/lean4/Enclave/CustodyLifecycle.lean",
+        "crates/enclave-custody-vaultd/src/entry.rs",
+        "crates/enclave-custody-vaultd/src/clock.rs"
+      ],
+      "slices": [
+        "L4G-12A",
+        "L4G-12B",
+        "L4G-12C"
+      ]
+    },
+    {
+      "number": 13,
+      "title": "Durable egress and correct-attestor mediation",
+      "specification": "13-egress.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-core/src/egress.rs",
+        "crates/enclave-agent-runtime/src/service.rs",
+        "crates/enclave-custody-vaultd/src/egress_uds.rs",
+        "proofs/lean4/Enclave/EgressFinalization.lean",
+        "proofs/lean4/Enclave/EgressAttestorComposition.lean"
+      ],
+      "slices": [
+        "L4G-13A",
+        "L4G-13B"
+      ]
+    },
+    {
+      "number": 14,
+      "title": "Adaptive QIF through settlement and observations",
+      "specification": "14-adaptive-qif.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-core/src/qif.rs",
+        "crates/enclave-agent-runtime/src/service.rs",
+        "crates/enclave-model-runnerd/src/service.rs",
+        "proofs/lean4/Enclave/RollingQifRefinement.lean",
+        "proofs/lean4/Enclave/FallibleQif.lean",
+        "proofs/lean4/Enclave/DelegatedAdaptiveComposition.lean",
+        "crates/enclave-agent-runtime/src/pdp.rs"
+      ],
+      "slices": [
+        "L4G-14A",
+        "L4G-14B",
+        "L4G-14C"
+      ]
+    },
+    {
+      "number": 15,
+      "title": "Authenticated context DAG and sanitization",
+      "specification": "15-context-dag.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-agent-runtime/src/context_dag.rs",
+        "crates/enclave-agent-runtime/src/service.rs",
+        "crates/enclave-swarm-syncd/src/sanitizer.rs",
+        "proofs/lean4/Enclave/DagProtocol.lean"
+      ],
+      "slices": [
+        "L4G-15A",
+        "L4G-15B"
+      ]
+    },
+    {
+      "number": 16,
+      "title": "Schema certificates, trellis, PII and redaction",
+      "specification": "16-scanners.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-model-runnerd/src/dfa.rs",
+        "crates/enclave-core/src/pii.rs",
+        "crates/enclave-swarm-syncd/src/sanitizer.rs",
+        "crates/enclave-zk-auditor/src/zk/redact.rs",
+        "proofs/lean4/Enclave/AutomataProtocol.lean",
+        "proofs/lean4/Enclave/SchemaAutomata.lean",
+        "crates/enclave-custody-vaultd/src/vault.rs"
+      ],
+      "slices": [
+        "L4G-16A",
+        "L4G-16B",
+        "L4G-16C"
+      ]
+    },
+    {
+      "number": 17,
+      "title": "IPC ownership, concurrency and identity",
+      "specification": "17-ipc-resources.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-core/src/ipc.rs",
+        "crates/enclave-core/src/resource.rs",
+        "crates/enclave-core/src/codesign.rs",
+        "proofs/lean4/Enclave/IpcProtocol.lean"
+      ],
+      "slices": [
+        "L4G-17A",
+        "L4G-17B",
+        "L4G-17C"
+      ]
+    },
+    {
+      "number": 18,
+      "title": "Native Merkle construction and enrolled membership",
+      "specification": "18-merkle-cohorts.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-zk-auditor/src/cohort.rs",
+        "crates/enclave-core/src/poseidon2.rs",
+        "crates/enclave-zk-auditor/src/zk/merkle_air.rs",
+        "proofs/lean4/Enclave/MerkleProtocol.lean",
+        "proofs/lean4/Enclave/MerkleIndexBinding.lean"
+      ],
+      "slices": [
+        "L4G-18A",
+        "L4G-18B"
+      ]
+    },
+    {
+      "number": 19,
+      "title": "Auxiliary AIR relations and STARK soundness",
+      "specification": "19-air-stark.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/enclave-zk-auditor/src/zk/air.rs",
+        "crates/enclave-zk-auditor/src/zk/engine.rs",
+        "crates/enclave-zk-auditor/src/zk/manifest.rs",
+        "crates/enclave-zk-auditor/src/zk/poseidon2_air.rs",
+        "crates/enclave-zk-auditor/src/zk/merkle_air.rs",
+        "crates/enclave-zk-auditor/src/zk/sig_air.rs",
+        "crates/enclave-zk-auditor/src/zk/imt_air.rs",
+        "crates/enclave-zk-auditor/src/zk/lasso_dfa.rs",
+        "crates/enclave-zk-auditor/src/zk/lookup.rs",
+        "tools/zk-audit/audit_chips.py",
+        "proofs/lean4/Enclave/EpochAirCorrespondence.lean",
+        "proofs/lean4/Enclave/EpochAirSlotCoverage.lean"
+      ],
+      "slices": [
+        "L4G-19A",
+        "L4G-19B",
+        "L4G-19C",
+        "L4G-19D",
+        "L4G-19E",
+        "L4G-19F",
+        "L4G-19G",
+        "L4G-19H",
+        "L4G-19I"
+      ]
+    },
+    {
+      "number": 20,
+      "title": "Stateful PF and Darwin execution",
+      "specification": "20-stateful-pf.md",
+      "status": "IN PROGRESS",
+      "source_anchors": [
+        "crates/mcp-enclave/src/pf.rs",
+        "crates/mcp-enclave/tests/pf.rs",
+        "proofs/lean4/Enclave/PacketPolicy.lean",
+        "proofs/lean4/Enclave/StatefulPacketFilter.lean"
+      ],
+      "slices": [
+        "L4G-20A",
+        "L4G-20B",
+        "L4G-20C"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "L4G-00A",
+      "area": null,
+      "title": "One reviewed source-to-semantics pilot",
+      "specification": "00-source-refinement.md",
+      "status": "PLANNED",
+      "depends_on": [],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-00A"
+    },
+    {
+      "id": "L4G-00B",
+      "area": null,
+      "title": "Reusable component contracts and trusted verification",
+      "specification": "00-source-refinement.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "infrastructure",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-00B"
+    },
+    {
+      "id": "L4G-01A",
+      "area": 1,
+      "title": "Actual ticket representation and acceptance",
+      "specification": "01-tickets-replay.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-01A"
+    },
+    {
+      "id": "L4G-01B",
+      "area": 1,
+      "title": "Crash-safe authorization of dispatch",
+      "specification": "01-tickets-replay.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-01A",
+        "L4G-09B",
+        "L4G-17B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-01B"
+    },
+    {
+      "id": "L4G-02A",
+      "area": 2,
+      "title": "Authenticated attenuation and registration",
+      "specification": "02-delegation.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-06A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-02A"
+    },
+    {
+      "id": "L4G-02B",
+      "area": 2,
+      "title": "Actual service trace refines conservation",
+      "specification": "02-delegation.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-02A",
+        "L4G-01B",
+        "L4G-17B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-02B"
+    },
+    {
+      "id": "L4G-03A",
+      "area": 3,
+      "title": "Capability MAC and turn binding",
+      "specification": "03-capability-heap.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-17C"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Authentic capability key and verification primitive"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-03A"
+    },
+    {
+      "id": "L4G-03B",
+      "area": 3,
+      "title": "Returned data preserves provenance",
+      "specification": "03-capability-heap.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-03A",
+        "L4G-05A",
+        "L4G-05B",
+        "L4G-17C"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-03B"
+    },
+    {
+      "id": "L4G-04A",
+      "area": 4,
+      "title": "Exhaustive acceptance and semantics contract",
+      "specification": "04-starlark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-04A"
+    },
+    {
+      "id": "L4G-04B",
+      "area": 4,
+      "title": "Fuel, denial and mediated effects",
+      "specification": "04-starlark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-04A",
+        "L4G-03A",
+        "L4G-05B",
+        "L4G-06A",
+        "L4G-01B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-04B"
+    },
+    {
+      "id": "L4G-05A",
+      "area": 5,
+      "title": "Refine the repaired F66 literal-copy path",
+      "specification": "05-ifc.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-17C"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Trusted caller or authenticated provenance boundary"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-05A"
+    },
+    {
+      "id": "L4G-05B",
+      "area": 5,
+      "title": "Authorized endorsement and declassification",
+      "specification": "05-ifc.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-05A",
+        "L4G-00B",
+        "L4G-04A",
+        "L4G-17C"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-05B"
+    },
+    {
+      "id": "L4G-05C",
+      "area": 5,
+      "title": "Tool and IPC trace composition",
+      "specification": "05-ifc.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-05B",
+        "L4G-04B",
+        "L4G-17C",
+        "L4G-11A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-05C"
+    },
+    {
+      "id": "L4G-06A",
+      "area": 6,
+      "title": "Actual decision semantics and authority",
+      "specification": "06-authorization.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-17C"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Authentic token issuer and peer-identity primitives"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-06A"
+    },
+    {
+      "id": "L4G-06B",
+      "area": 6,
+      "title": "Cache validity and atomic hot swap",
+      "specification": "06-authorization.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-06A",
+        "L4G-17B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-06B"
+    },
+    {
+      "id": "L4G-07A",
+      "area": 7,
+      "title": "Parsed URI and signed claim correspondence",
+      "specification": "07-dpop.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Signature verification primitive and authenticated request context"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-07A"
+    },
+    {
+      "id": "L4G-07B",
+      "area": 7,
+      "title": "Bounded replay cache and verifier composition",
+      "specification": "07-dpop.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-07A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "conditional_dependencies": [
+        {
+          "id": "L4G-09B",
+          "condition": "The frozen objective includes durable replay across restarts."
+        }
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-07B"
+    },
+    {
+      "id": "L4G-08A",
+      "area": 8,
+      "title": "Signed bytes to role semantics",
+      "specification": "08-tuf.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Canonical signed-metadata and signature/key authority primitives"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-08A"
+    },
+    {
+      "id": "L4G-08B",
+      "area": 8,
+      "title": "Rotation, refresh and crash composition",
+      "specification": "08-tuf.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-08A",
+        "L4G-09B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-08B"
+    },
+    {
+      "id": "L4G-09A",
+      "area": 9,
+      "title": "Authenticated record and external-anchor semantics",
+      "specification": "09-ledger.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Independent authenticated external head-anchor authority"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-09A"
+    },
+    {
+      "id": "L4G-09B",
+      "area": 9,
+      "title": "Actual storage and exclusive-writer refinement",
+      "specification": "09-ledger.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-09A"
+      ],
+      "environment": "portable-with-native-obligations",
+      "external_obligations": [
+        "Filesystem durability and exclusive-lock contracts; native evidence for the claimed deployment"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-09B"
+    },
+    {
+      "id": "L4G-10A",
+      "area": 10,
+      "title": "Actual metadata, bytes and atomic publication",
+      "specification": "10-artifact-admission.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-08A",
+        "L4G-09B"
+      ],
+      "environment": "portable-with-native-obligations",
+      "external_obligations": [
+        "Actual storage/network behavior for the publication paths claimed"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-10A"
+    },
+    {
+      "id": "L4G-10B",
+      "area": 10,
+      "title": "Changing metadata and revocation composition",
+      "specification": "10-artifact-admission.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-10A",
+        "L4G-08B",
+        "L4G-06B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-10B"
+    },
+    {
+      "id": "L4G-11A",
+      "area": 11,
+      "title": "Production generation and output gate",
+      "specification": "11-cancellation.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-17B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-11A"
+    },
+    {
+      "id": "L4G-11B",
+      "area": 11,
+      "title": "Caller, lifecycle and wipe composition",
+      "specification": "11-cancellation.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-11A",
+        "L4G-03A",
+        "L4G-03B"
+      ],
+      "environment": "portable-with-native-obligations",
+      "external_obligations": [
+        "Native lifecycle event delivery and physical cleanup evidence"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-11B"
+    },
+    {
+      "id": "L4G-12A",
+      "area": 12,
+      "title": "Ordered ceremony and durable single-use challenges",
+      "specification": "12-custody.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-09B"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Authentic factor-verification primitives"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-12A"
+    },
+    {
+      "id": "L4G-12B",
+      "area": 12,
+      "title": "Release, lease and lifecycle composition",
+      "specification": "12-custody.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-12A",
+        "L4G-11B",
+        "L4G-17C"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-12B"
+    },
+    {
+      "id": "L4G-12C",
+      "area": 12,
+      "title": "Native authenticator evidence",
+      "specification": "12-custody.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-12B"
+      ],
+      "environment": "native-macos",
+      "external_obligations": [
+        "Authorized macOS runner",
+        "Required SEP/biometric/FIDO/HID hardware and provisioning"
+      ],
+      "kind": "native",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-12C"
+    },
+    {
+      "id": "L4G-13A",
+      "area": 13,
+      "title": "Durable reservation and signature boundary",
+      "specification": "13-egress.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-09B"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Durable-storage and authentic signature/key contracts",
+        "Reviewed legacy signature/log migration boundary"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-13A"
+    },
+    {
+      "id": "L4G-13B",
+      "area": 13,
+      "title": "Every governed release traverses a correct attestor",
+      "specification": "13-egress.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-13A",
+        "L4G-17B",
+        "L4G-17C",
+        "L4G-12B"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Every governed release traverses an attestor covered by the correctness assumption"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-13B"
+    },
+    {
+      "id": "L4G-14A",
+      "area": 14,
+      "title": "Complete machine and source refinement",
+      "specification": "14-adaptive-qif.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-09B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-14A"
+    },
+    {
+      "id": "L4G-14B",
+      "area": 14,
+      "title": "Actual observation alphabet and failure behavior",
+      "specification": "14-adaptive-qif.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-14A",
+        "L4G-05C",
+        "L4G-11A"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Published backend and OS observation assumptions"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-14B"
+    },
+    {
+      "id": "L4G-14C",
+      "area": 14,
+      "title": "Two-attestor end-to-end Bayes bound",
+      "specification": "14-adaptive-qif.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-14B",
+        "L4G-02B",
+        "L4G-13B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-14C"
+    },
+    {
+      "id": "L4G-15A",
+      "area": 15,
+      "title": "Content-bound authorized endorsements",
+      "specification": "15-context-dag.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B",
+        "L4G-05B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-15A"
+    },
+    {
+      "id": "L4G-15B",
+      "area": 15,
+      "title": "Mutation and sanitizer refinement",
+      "specification": "15-context-dag.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-15A",
+        "L4G-16C",
+        "L4G-03B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-15B"
+    },
+    {
+      "id": "L4G-16A",
+      "area": 16,
+      "title": "Certificates for the production schema compiler",
+      "specification": "16-scanners.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-16A"
+    },
+    {
+      "id": "L4G-16B",
+      "area": 16,
+      "title": "Actual partially masked trellis",
+      "specification": "16-scanners.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-16A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-16B"
+    },
+    {
+      "id": "L4G-16C",
+      "area": 16,
+      "title": "Defined PII spans, Unicode and redaction",
+      "specification": "16-scanners.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-16C"
+    },
+    {
+      "id": "L4G-17A",
+      "area": 17,
+      "title": "Ownership and finite arithmetic",
+      "specification": "17-ipc-resources.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-17A"
+    },
+    {
+      "id": "L4G-17B",
+      "area": 17,
+      "title": "Concurrent histories refine resource transitions",
+      "specification": "17-ipc-resources.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-17A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-17B"
+    },
+    {
+      "id": "L4G-17C",
+      "area": 17,
+      "title": "Real peer identity and message framing",
+      "specification": "17-ipc-resources.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable-with-native-obligations",
+      "external_obligations": [
+        "Native Darwin peer/code-identity and clock evidence for Darwin claims"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-17C"
+    },
+    {
+      "id": "L4G-18A",
+      "area": 18,
+      "title": "Actual constructor, hash inputs and length bounds",
+      "specification": "18-merkle-cohorts.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-18A"
+    },
+    {
+      "id": "L4G-18B",
+      "area": 18,
+      "title": "Authenticated enrollment reaches the epoch relation",
+      "specification": "18-merkle-cohorts.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-18A",
+        "L4G-19C",
+        "L4G-19G"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Authenticated enrollment authority; physical-host uniqueness is outside key-pair uniqueness"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-18B"
+    },
+    {
+      "id": "L4G-19A",
+      "area": 19,
+      "title": "Freeze the full cryptographic relation",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "design",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19A"
+    },
+    {
+      "id": "L4G-19B",
+      "area": 19,
+      "title": "Complete Poseidon2 permutation and absorption",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-19A",
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19B"
+    },
+    {
+      "id": "L4G-19C",
+      "area": 19,
+      "title": "Authenticated Merkle paths",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-19B",
+        "L4G-18A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19C"
+    },
+    {
+      "id": "L4G-19D",
+      "area": 19,
+      "title": "Real signature or MAC and key registration relation",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-19A",
+        "L4G-19B"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Cryptographic primitive assumptions for the construction fixed by 19A"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19D"
+    },
+    {
+      "id": "L4G-19E",
+      "area": 19,
+      "title": "Authenticated indexed-tree transitions",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-19B",
+        "L4G-19C"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19E"
+    },
+    {
+      "id": "L4G-19F",
+      "area": 19,
+      "title": "Complete byte-DFA relation",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-19A",
+        "L4G-16C"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19F"
+    },
+    {
+      "id": "L4G-19G",
+      "area": 19,
+      "title": "Multi-phase lookup and permutation protocol",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-19A",
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19G"
+    },
+    {
+      "id": "L4G-19H",
+      "area": 19,
+      "title": "End-to-end epoch relation and versioned verifier",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-19B",
+        "L4G-19C",
+        "L4G-19D",
+        "L4G-19E",
+        "L4G-19F",
+        "L4G-19G",
+        "L4G-18B",
+        "L4G-09A",
+        "L4G-14C"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Reviewed proof/key-domain compatibility; production key rollout is separate"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19H"
+    },
+    {
+      "id": "L4G-19I",
+      "area": 19,
+      "title": "Probabilistic FRI and commitment soundness",
+      "specification": "19-air-stark.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-19G",
+        "L4G-19H",
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [
+        "Precisely modeled commitment/hash and Fiat-Shamir/random-oracle assumptions"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-19I"
+    },
+    {
+      "id": "L4G-20A",
+      "area": 20,
+      "title": "Actual rule text to policy semantics",
+      "specification": "20-stateful-pf.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-20A"
+    },
+    {
+      "id": "L4G-20B",
+      "area": 20,
+      "title": "Flow-key and TCP state-window semantics",
+      "specification": "20-stateful-pf.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-20A"
+      ],
+      "environment": "portable-with-native-obligations",
+      "external_obligations": [
+        "Explicit supported Darwin PF state/sequence/window contract"
+      ],
+      "kind": "proof",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-20B"
+    },
+    {
+      "id": "L4G-20C",
+      "area": 20,
+      "title": "Authorized native loading and routing evidence",
+      "specification": "20-stateful-pf.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-20B"
+      ],
+      "environment": "native-macos",
+      "external_obligations": [
+        "Authorized macOS host or VM with scoped PF/routing access and restoration"
+      ],
+      "kind": "native",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-20C"
+    },
+    {
+      "id": "L4G-21A",
+      "area": null,
+      "title": "Reproducible mechanical audit",
+      "specification": "21-final-audit.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-01A",
+        "L4G-01B",
+        "L4G-02A",
+        "L4G-02B",
+        "L4G-03A",
+        "L4G-03B",
+        "L4G-04A",
+        "L4G-04B",
+        "L4G-05A",
+        "L4G-05B",
+        "L4G-05C",
+        "L4G-06A",
+        "L4G-06B",
+        "L4G-07A",
+        "L4G-07B",
+        "L4G-08A",
+        "L4G-08B",
+        "L4G-09A",
+        "L4G-09B",
+        "L4G-10A",
+        "L4G-10B",
+        "L4G-11A",
+        "L4G-11B",
+        "L4G-12A",
+        "L4G-12B",
+        "L4G-12C",
+        "L4G-13A",
+        "L4G-13B",
+        "L4G-14A",
+        "L4G-14B",
+        "L4G-14C",
+        "L4G-15A",
+        "L4G-15B",
+        "L4G-16A",
+        "L4G-16B",
+        "L4G-16C",
+        "L4G-17A",
+        "L4G-17B",
+        "L4G-17C",
+        "L4G-18A",
+        "L4G-18B",
+        "L4G-19A",
+        "L4G-19B",
+        "L4G-19C",
+        "L4G-19D",
+        "L4G-19E",
+        "L4G-19F",
+        "L4G-19G",
+        "L4G-19H",
+        "L4G-19I",
+        "L4G-20A",
+        "L4G-20B",
+        "L4G-20C",
+        "L4G-00B"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "audit",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-21A"
+    },
+    {
+      "id": "L4G-21B",
+      "area": null,
+      "title": "Semantic and end-to-end audit",
+      "specification": "21-final-audit.md",
+      "status": "PLANNED",
+      "depends_on": [
+        "L4G-21A"
+      ],
+      "environment": "portable",
+      "external_obligations": [],
+      "kind": "audit",
+      "contract_file": "contracts.json",
+      "contract_id": "L4G-21B"
+    }
+  ],
+  "historical_baseline": "baseline.json",
+  "content_audit": "AUDIT.md",
+  "detailed_contracts": "contracts.json",
+  "closure_record_schema": "closure-record.schema.json",
+  "transport_mapping": "transport-mapping.json",
+  "historical_audit": "AUDIT.md"
+}

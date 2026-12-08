@@ -1,4 +1,4 @@
-//! depot tool integrity (FS-704 §4.2): `tools/list` responses are pinned by
+//! MCP tool integrity (FS-704 §4.2): `tools/list` responses are pinned by
 //! `blake3(JCS(tools/list))` from `enclave.lock.toml`; any drift fails closed.
 //! Workspace files are opened component-by-component with
 //! `openat(dirfd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)` so no symlink —
@@ -15,7 +15,7 @@ use enclave_core::error::EnclaveResult;
 use enclave_core::{err, fail};
 use serde_json::Value;
 
-/// Pinned `tools/list` digests by depot server.
+/// Pinned `tools/list` digests by MCP server.
 #[derive(Debug, Clone, Default)]
 pub struct ToolPins {
     pins: BTreeMap<String, String>,

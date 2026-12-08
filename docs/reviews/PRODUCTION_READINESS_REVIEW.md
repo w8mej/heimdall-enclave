@@ -1,7 +1,5 @@
 # Enterprise Production Readiness Review (PRR)
-
 ## Heimdall-Enclave (depot) Enterprise On-Device Frontier AI Security Enclave
-
 ### Production Tier: Tier 1 (Critical Enterprise Workstation Security & PII Governance)
 
 * **Document ID:** `PRR-depot-2026-001`
@@ -30,8 +28,7 @@ Heimdall-Enclave is an enterprise-grade, on-device security enclave providing ha
 ```
 
 ### Problem Statement
-
-Modern developer workflows mandate local model inference (Claude Code, Ollama, LangChain, local depot servers). Traditional enterprise defenses assume a centralized cloud perimeter. On developer workstations, untrusted dependencies, multi-modal prompt injections, and rogue tool invocations create catastrophic exfiltration risks for customer PII and credentials. Heimdall-Enclave microsegments local AI execution into five privilege-separated LaunchDaemons, enforcing zero-egress kernel sandboxing and hardware-attested cryptographic custody.
+Modern developer workflows mandate local model inference (Claude Code, Ollama, LangChain, local MCP servers). Traditional enterprise defenses assume a centralized cloud perimeter. On developer workstations, untrusted dependencies, multi-modal prompt injections, and rogue tool invocations create catastrophic exfiltration risks for customer PII and credentials. Heimdall-Enclave microsegments local AI execution into five privilege-separated LaunchDaemons, enforcing zero-egress kernel sandboxing and hardware-attested cryptographic custody.
 
 ---
 
@@ -43,7 +40,7 @@ The system rejects monolithic execution in favor of five non-colluding LaunchDae
 flowchart TD
     subgraph HostPlane["Developer Workstation (Darwin / Aqua GUI)"]
         UI["enclave-intent (LaunchAgent, gui/$CONSOLE_UID)"]
-        CLI["depot-enclave deploy / control CLI"]
+        CLI["mcp-enclave deploy / control CLI"]
     end
 
     subgraph EnclaveDaemons["Privilege-Separated LaunchDaemons (UID 701-705)"]
@@ -52,7 +49,7 @@ flowchart TD
         D703["enclave-custody-vaultd (UID 703 _piivault)<br>EnclaveCustody.app | SEP + Touch ID"]
         D704["enclave-agent-runtime (UID 704 _enclaveifc)<br>Cedar PDP + Biscuit IFC | Turn Orchestrator"]
         D705["enclave-zk-auditor (UID 705 _enclavezk)<br>Plonky3 STARK Verifier | Strike Quarantine"]
-        DSUP["depot-enclave supervise (UID 0 root)<br>Revocation Supervisor | pf Anchor Watcher"]
+        DSUP["mcp-enclave supervise (UID 0 root)<br>Revocation Supervisor | pf Anchor Watcher"]
     end
 
     subgraph NetworkPlane["Network Plane (Restricted Egress)"]
@@ -60,7 +57,7 @@ flowchart TD
         OUTBOX["OHTTP Outbox (/var/db/enclave/cas/ohttp-outbox)<br>100 MiB Bound | SO_TC_BK_SYS"]
     end
 
-    CLI -->|depot-enclave deploy| DSUP
+    CLI -->|mcp-enclave deploy| DSUP
     UI -->|Biometric Intent Token| D703
     D704 -->|UDS length-prefixed CBOR| D701
     D704 -->|Custody Request| D703
@@ -70,25 +67,23 @@ flowchart TD
     DSUP -->|Watch & Restore <=1000ms| PF
 ```
 
-### Blast Radius Matrix
-
+### Blast Radius Matrix:
 1. **Compromise of `UID 701` (Inference Host):**
-   * *Impact:* Malicious weights or prompt injection achieves arbitrary code execution inside `enclave-model-runnerd`.
-   * *Blast Radius Containment:* Kernel Seatbelt denies all IP sockets; Packet Filter anchor `com.enterprise.llm.isolation` drops all non-loopback egress for GID 8701; UDS directory permissions (`2750`) prevent reaching arbitrary system sockets. Model weights are mapped read-only via `SCM_RIGHTS`; disk tampering is impossible.
+   - *Impact:* Malicious weights or prompt injection achieves arbitrary code execution inside `enclave-model-runnerd`.
+   - *Blast Radius Containment:* Kernel Seatbelt denies all IP sockets; Packet Filter anchor `com.enterprise.llm.isolation` drops all non-loopback egress for GID 8701; UDS directory permissions (`2750`) prevent reaching arbitrary system sockets. Model weights are mapped read-only via `SCM_RIGHTS`; disk tampering is impossible.
 2. **Compromise of `UID 702` (Egress / CAS Host):**
-   * *Impact:* Upstream network attacker compromises CAS daemon.
-   * *Blast Radius Containment:* Daemon holds zero customer PII, zero private keys, and zero authorization tokens. TUF metadata is verified against pinned root keys; invalid FastCDC slices fail BLAKE3 Bao Merkle checks and are discarded in RAM.
+   - *Impact:* Upstream network attacker compromises CAS daemon.
+   - *Blast Radius Containment:* Daemon holds zero customer PII, zero private keys, and zero authorization tokens. TUF metadata is verified against pinned root keys; invalid FastCDC slices fail BLAKE3 Bao Merkle checks and are discarded in RAM.
 3. **Compromise of `UID 704` (Tool Runtime):**
-   * *Impact:* Prompt injection hijacks agent execution plan.
-   * *Blast Radius Containment:* Monotonic Information Flow Control handles $(C_1..C_4, T_0..T_3)$ prevent tainted data from reaching structural AST execution slots; tool step-ups require independent biometric intent tokens minted by `UID 703` via Aqua GUI Touch ID.
+   - *Impact:* Prompt injection hijacks agent execution plan.
+   - *Blast Radius Containment:* Monotonic Information Flow Control handles $(C_1..C_4, T_0..T_3)$ prevent tainted data from reaching structural AST execution slots; tool step-ups require independent biometric intent tokens minted by `UID 703` via Aqua GUI Touch ID.
 
 ---
 
 ## 3. Resource Planning & Capacity Modeling
 
 ### 3.1 Darwin Kernel Memory Reality (`phys_footprint` vs `RLIMIT_RSS`)
-
-Darwin Mach kernels **do not enforce `RLIMIT_RSS`** or the LaunchDaemon `HardResourceLimits.ResidentSetSize` plist key (see `setrlimit(2)`). Processes exceeding plist RSS caps are not terminated by the kernel.
+Darwin Mach kernels **do not enforce `RLIMIT_RSS`** or the LaunchDaemon `HardResourceLimits.ResidentSetSize` plist key (see `setrlimit(2)`). Processes exceeding plist RSS caps are not terminated by the kernel. 
 
 Therefore, Heimdall-Enclave enforces memory limits via **Mach `phys_footprint`**, queried via `task_info(mach_task_self(), TASK_VM_INFO, ...)`:
 
@@ -108,9 +103,9 @@ Therefore, Heimdall-Enclave enforces memory limits via **Mach `phys_footprint`**
 ```
 
 ### 3.2 Storage Capacity & Staging Margins
-* **APFS $2.5\times$ Target Footprint Margin:** Gated during preflight (`depot-enclave deploy preflight`). A standard 2 GiB model baseline requires $\ge 5.0\text{ GiB}$ free APFS space to support FastCDC deduplication, atomic chunk staging, and zero-copy APFS `clonefile` projection.
-* **FastCDC Ref-Counted Garbage Collection:** Triggers automatically when APFS free space drops below 15%, unlinking unreferenced chunks while protecting active TUF roots.
-* **Outbox Queue Storage Hard Cap:** `/var/db/enclave/cas/ohttp-outbox` is hard-capped at **$100\text{ MiB}$**. When saturated, new events fail closed until AC power drain restores capacity.
+- **APFS $2.5\times$ Target Footprint Margin:** Gated during preflight (`mcp-enclave deploy preflight`). A standard 2 GiB model baseline requires $\ge 5.0\text{ GiB}$ free APFS space to support FastCDC deduplication, atomic chunk staging, and zero-copy APFS `clonefile` projection.
+- **FastCDC Ref-Counted Garbage Collection:** Triggers automatically when APFS free space drops below 15%, unlinking unreferenced chunks while protecting active TUF roots.
+- **Outbox Queue Storage Hard Cap:** `/var/db/enclave/cas/ohttp-outbox` is hard-capped at **$100\text{ MiB}$**. When saturated, new events fail closed until AC power drain restores capacity.
 
 ---
 
@@ -153,63 +148,63 @@ $$\text{Burn Rate } b = \frac{1 - \text{SLI}}{1 - \text{SLO}} \times \frac{30\te
 ## 5. Graceful Degradation & Overload Protection
 
 1. **SeedGate Thermal & Battery Shedding (`GAP-19 Part 2`, `FS-702 §5`):**
-   * The CAS swarm daemon monitors Darwin IOPS power notifications. If the workstation is running on battery power with $< 20\%$ capacity or enters macOS Low Power Mode, P2P peer seeding and OHTTP outbox drains are deferred immediately.
+   - The CAS swarm daemon monitors Darwin IOPS power notifications. If the workstation is running on battery power with $< 20\%$ capacity or enters macOS Low Power Mode, P2P peer seeding and OHTTP outbox drains are deferred immediately.
 2. **Asynchronous APNs Execution Ceiling Mitigation (`D-R8`):**
-   * Commercial MDM commands execute with a strict 120–300s timeout. Synchronous model downloads ($10\text{–}30\text{ GiB}$) inevitably trigger timeout failures.
-   * The hydration engine detaches work via LaunchDaemon `com.enterprise.enclave.hydrate`, writing an atomic job token to `/var/run/enclave/jobs/` and returning exit code 0 to APNs in $< 5\text{ s}$. The worker streams progress to `/var/run/enclave/jobs/hydration-status.json`.
+   - Commercial MDM commands execute with a strict 120–300s timeout. Synchronous model downloads ($10\text{–}30\text{ GiB}$) inevitably trigger timeout failures.
+   - The hydration engine detaches work via LaunchDaemon `com.enterprise.enclave.hydrate`, writing an atomic job token to `/var/run/enclave/jobs/` and returning exit code 0 to APNs in $< 5\text{ s}$. The worker streams progress to `/var/run/enclave/jobs/hydration-status.json`.
 3. **Starlark Fuel Limits & Instruction Bounds (`GAP-16`, `FS-704 §3`):**
-   * Agent execution plans compile into single-static-assignment (SSA) Starlark bytecode. Fuel counters bound loop iterations to $\le 10,000$ operations, preventing infinite loops or CPU exhaustion from prompt-injected plans.
+   - Agent execution plans compile into single-static-assignment (SSA) Starlark bytecode. Fuel counters bound loop iterations to $\le 10,000$ operations, preventing infinite loops or CPU exhaustion from prompt-injected plans.
 
 ---
 
 ## 6. Security, Sandboxing & Least Privilege
 
 1. **Kernel Seatbelt Sandbox Enforcement:**
-   * Every daemon executes under `/usr/bin/sandbox-exec -f /opt/enterprise/enclave/sandbox/<name>.sb`.
-   * `adapter.sb`: Strictly denies `network*`, `file-write*` outside `/var/db/enclave/adapter`, and mach-lookup outside `SecurityServer` and `securityd`.
+   - Every daemon executes under `/usr/bin/sandbox-exec -f /opt/enterprise/enclave/sandbox/<name>.sb`.
+   - `adapter.sb`: Strictly denies `network*`, `file-write*` outside `/var/db/enclave/adapter`, and mach-lookup outside `SecurityServer` and `securityd`.
 2. **Dual Packet Filter Anchors & VPN Flush Recovery (`D-R12`):**
-   * `com.enterprise.llm.isolation`: Drops all non-loopback egress for GID 8701 (`_llmagent`).
-   * `com.enterprise.cas.swarm`: Isolates FUSE-T NFS port 2049 from interactive user 501 and gates swarm traffic.
-   * **Supervisor Watcher:** VPN clients (AnyConnect, Zscaler) frequently flush `/etc/pf.conf`. The root supervisor daemon monitors `SCDynamicStore` and re-injects flushed rules within **$\le 1000\text{ ms}$**, emitting journal event `PF_ANCHOR_RESTORED`.
+   - `com.enterprise.llm.isolation`: Drops all non-loopback egress for GID 8701 (`_llmagent`).
+   - `com.enterprise.cas.swarm`: Isolates FUSE-T NFS port 2049 from interactive user 501 and gates swarm traffic.
+   - **Supervisor Watcher:** VPN clients (AnyConnect, Zscaler) frequently flush `/etc/pf.conf`. The root supervisor daemon monitors `SCDynamicStore` and re-injects flushed rules within **$\le 1000\text{ ms}$**, emitting journal event `PF_ANCHOR_RESTORED`.
 3. **Background Task Management (BTM) Policy Lock (`macOS 13+`, `D-R7`):**
-   * Local users can toggle background items in *System Settings*. To prevent unauthorized disabling, MDM deploys `depot-Enclave.mobileconfig` carrying `com.apple.servicemanagement` (`RuleType = LabelPrefix`, `RuleValue = com.enterprise.enclave.`), permanently locking daemons in the enabled state.
+   - Local users can toggle background items in *System Settings*. To prevent unauthorized disabling, MDM deploys `depot-Enclave.mobileconfig` carrying `com.apple.servicemanagement` (`RuleType = LabelPrefix`, `RuleValue = com.enterprise.enclave.`), permanently locking daemons in the enabled state.
 
 ---
 
 ## 7. Release Engineering & Progressive Deployment
 
 1. **Cryptographic Build Modes:**
-   * **Mode A (Local cdhash Pins):** Unsigned/ad-hoc builds for developer laptops without Apple Developer certificates. Binaries are signed ad-hoc (`-`) with Hardened Runtime; SHA-256 cdhashes are pinned in root-owned `/Library/Application Support/EnterpriseEnclave/codesign-pins.json`.
-   * **Mode B (Apple Developer Team ID):** Mandatory for Profile `L3` production enterprise deployments (**D-R6**). Binaries are signed with `Developer ID Application: <Org> (<TeamID>)`. Designated requirements enforce `anchor apple generic and certificate leaf[subject.OU] = "<TeamID>"`.
+   - **Mode A (Local cdhash Pins):** Unsigned/ad-hoc builds for developer laptops without Apple Developer certificates. Binaries are signed ad-hoc (`-`) with Hardened Runtime; SHA-256 cdhashes are pinned in root-owned `/Library/Application Support/EnterpriseEnclave/codesign-pins.json`.
+   - **Mode B (Apple Developer Team ID):** Mandatory for Profile `L3` production enterprise deployments (**D-R6**). Binaries are signed with `Developer ID Application: <Org> (<TeamID>)`. Designated requirements enforce `anchor apple generic and certificate leaf[subject.OU] = "<TeamID>"`.
 2. **TUF 4-Role Continuous Metadata Signing (`GAP-31`, `GAP-20`):**
-   * Releases distribute `root.json`, `targets.json`, `snapshot.json`, and `timestamp.json` in canonical JSON format (RFC 8785). Host configuration (`enclave-host-config.json`), Cedar policies (`enclave-policy.cedar.v1.json`), and ZK verification keys (`vk_manifest.json`) are signed with offline 2-of-3 quorum keys.
+   - Releases distribute `root.json`, `targets.json`, `snapshot.json`, and `timestamp.json` in canonical JSON format (RFC 8785). Host configuration (`enclave-host-config.json`), Cedar policies (`enclave-policy.cedar.v1.json`), and ZK verification keys (`vk_manifest.json`) are signed with offline 2-of-3 quorum keys.
 3. **Progressive Rollout Strategy:**
-   * 1% Canary Fleet (Internal Security Engineers) $\to$ 5% Beta Cohort $\to$ 25% Office Subnet $\to$ 100% Global Fleet.
-   * Canary health monitored continuously via Fleet osquery queries (`enclave_processes.sql`, `enclave_signatures.sql`).
+   - 1% Canary Fleet (Internal Security Engineers) $\to$ 5% Beta Cohort $\to$ 25% Office Subnet $\to$ 100% Global Fleet.
+   - Canary health monitored continuously via Fleet osquery queries (`enclave_processes.sql`, `enclave_signatures.sql`).
 
 ---
 
 ## 8. Disaster Recovery, Backups & Revocation
 
 1. **Emergency Fleet Revocation Drill ($\le 600\text{ s}$, `RB-211`):**
-   * When a model artifact, grant key, or node is compromised, SecOps publishes an updated TUF targets file with `"revoked": true`.
-   * Workstations running `depot-enclave deploy healthcheck` detect revocation:
+   - When a model artifact, grant key, or node is compromised, SecOps publishes an updated TUF targets file with `"revoked": true`.
+   - Workstations running `mcp-enclave deploy healthcheck` detect revocation:
      1. `UID 702` unlinks the model projection and calls `ftruncate(fd, 0)`.
      2. Active reader processes trap with `SIGBUS`.
      3. Root supervisor scans file descriptors via `proc_pidinfo` and issues `SIGKILL` within $500\text{ ms}$.
 2. **Hardware Integrity Quarantine Recovery (`ADR-012`, `RB-203`):**
-   * A host placed in hardware quarantine (`quarantine.sealed`) refuses all proving and execution work.
-   * Recovery requires an authorized `UnquarantineGrant` target distributed via TUF or an operator multi-sig quorum ceremony. No raw boolean override exists.
+   - A host placed in hardware quarantine (`quarantine.sealed`) refuses all proving and execution work.
+   - Recovery requires an authorized `UnquarantineGrant` target distributed via TUF or an operator multi-sig quorum ceremony. No raw boolean override exists.
 
 ---
 
 ## 9. Toil Reduction & Automated Operations
 
 1. **Turnkey MDM Packaging & Orchestration (`core/bootstrap_enclave.sh`):**
-   * Flat package builder (`packaging/pkg/build-pkg.sh`) synthesizes standard `.pkg` distributions installable via Jamf Pro, Munki, Kandji, Ansible, or Fleet.
-   * Zero-touch bootstrap completes in $< 45\text{ s}$ across all deployment tiers (`L1`, `L2`, `L3`).
+   - Flat package builder (`packaging/pkg/build-pkg.sh`) synthesizes standard `.pkg` distributions installable via Jamf Pro, Munki, Kandji, Ansible, or Fleet.
+   - Zero-touch bootstrap completes in $< 45\text{ s}$ across all deployment tiers (`L1`, `L2`, `L3`).
 2. **Aqua Session Decoupling (`Design D2`):**
-   * `UID 703` executes headlessly as a system LaunchDaemon. When user biometry is required, it communicates with the `enclave-intent` LaunchAgent in `gui/$CONSOLE_UID`. If executed during headless MDM maintenance (`CONSOLE_UID == 0`), the agent cleanly defers activation until subsequent user login, eliminating headless bootstrap failure tickets.
+   - `UID 703` executes headlessly as a system LaunchDaemon. When user biometry is required, it communicates with the `enclave-intent` LaunchAgent in `gui/$CONSOLE_UID`. If executed during headless MDM maintenance (`CONSOLE_UID == 0`), the agent cleanly defers activation until subsequent user login, eliminating headless bootstrap failure tickets.
 
 ---
 

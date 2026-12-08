@@ -1,5 +1,5 @@
 //! Daemon entry point (UID 703 `_piivault`): argument handling, peer wiring and the
-//! service loop, shared by the dedicated binary and `depot-enclave __daemon`.
+//! service loop, shared by the dedicated binary and `mcp-enclave __daemon`.
 
 use crate::service::{VaultConfig, VaultHardware, VaultRequest, VaultResponse, VaultService};
 use enclave_core::daemon::DaemonId;
@@ -43,7 +43,7 @@ fn run_inner(args:DaemonArgs,travel:Option<crate::service::ValidatedTravelStartu
             )?,
         })
     } else { provisioned };
-    enclave_core::host_config::require_profile_floor(
+    enclave_core::host_config::require_profile_floor_at_start(
         &args.socket_dir, args.profile, args.dev_same_uid,
     )?;
     if let Some(checked) = enclave_core::deployment::selected() {
@@ -95,10 +95,13 @@ impl Drop for CustodyStartupOwners {
 fn custody_handler(service: std::sync::Arc<VaultService>, admission: DaemonArgs)
     -> impl Fn(&enclave_core::ipc::PeerCredentials, VaultRequest) -> EnclaveResult<VaultResponse> + Send + Sync + 'static {
     move |peer, request| {
+        // A supervisor wipe acknowledges once erased; its audit line is
+        // synced right after the reply (owner decision 2026-12-02).
+        if matches!(&request, VaultRequest::Tamper(_)) { enclave_core::audit::defer_sync_until_reply(); }
         if !matches!(&request, VaultRequest::Tamper(_)) {
-            enclave_core::host_config::require_profile_floor(
-                &admission.socket_dir, admission.profile, admission.dev_same_uid,
-            )?;
+            let config = enclave_core::host_config::fetch_host_config(&admission.socket_dir, admission.dev_same_uid)?;
+            config.admit_profile(admission.profile)?;
+            service.set_namespace_access(config.l2_namespace_access)?;
         }
         service.handle(peer, request)
     }
@@ -424,7 +427,7 @@ mod monitor_startup_tests {
 }
 
 /// UID 704's custody-grant verifying key (`Custody::ReversibleTokenize`).
-/// `--grant-key-file` (provisioned by `depot-enclave launchd grant-key`) must
+/// `--grant-key-file` (provisioned by `mcp-enclave launchd grant-key`) must
 /// hold a valid Ed25519 key if given; without either option no grant is
 /// ever accepted (fail closed).
 fn load_grant_key(args: &DaemonArgs) -> EnclaveResult<Option<ed25519_dalek::VerifyingKey>> {
@@ -656,7 +659,7 @@ fn production_hardware(args: &DaemonArgs,keyless_travel:bool,provisioned:Option<
         asset_activation_binding,
         active_asset_guard:None,
         oidc_provider: args.get("oidc-broker-config").map(|path| Box::new(
-            crate::oidc_acquisition::NativeIntentOidcProvider::new(args.socket_dir.clone(), std::path::PathBuf::from(path)))
+            crate::oidc_acquisition::NativeIntentOidcProvider::new(args.socket_dir.clone(), std::path::PathBuf::from(path), args.dev_same_uid))
             as Box<dyn crate::oidc_acquisition::IntentOidcProvider>),
         existing_pin: Some(Box::new(crate::pin::NativeExistingPinProvider::new(intent_sock.clone()))),
         egress,
@@ -719,15 +722,20 @@ pub fn probe_yubikey(args: &DaemonArgs) -> serde_json::Value {
         let mds = match args.get("mds-file") {
             Some(p) => {
                 let m = load_mds(std::path::Path::new(p))?;
-                let check = m.check(
-                    &info.aaguid,
-                    info.firmware_version,
-                    crate::ctap::alg::EDDSA,
-                    args.profile,
-                    enclave_core::profile::ActionClass::A3,
-                    enclave_crypto::time::now_unix(),
-                );
-                serde_json::json!({"file": p, "allowed": check.is_ok(), "reason": check.err().map(|e| e.to_string())})
+                let now = enclave_crypto::time::now_unix();
+                let check_at = |action| {
+                    m.check(&info.aaguid, info.firmware_version, crate::ctap::alg::EDDSA,
+                        args.profile, action, now)
+                };
+                // The local copy has no authenticated refresh time, so `allowed`
+                // (A3) is always refused here. `allowlisted` checks model, status
+                // and firmware only; A3/A4 operations re-check both against the
+                // TUF-verified copy that CAS serves.
+                let check = check_at(enclave_core::profile::ActionClass::A3);
+                let listed = check_at(enclave_core::profile::ActionClass::A2);
+                serde_json::json!({"file": p, "allowed": check.is_ok(), "reason": check.err().map(|e| e.to_string()),
+                    "allowlisted": listed.is_ok(), "allowlist_reason": listed.err().map(|e| e.to_string()),
+                    "freshness": "checked against CAS at each A3/A4 operation"})
             }
             None => {
                 serde_json::json!({"file": null, "allowed": false, "reason": "no --mds-file installed"})

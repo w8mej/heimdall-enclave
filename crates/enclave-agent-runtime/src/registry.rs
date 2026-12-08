@@ -1,4 +1,4 @@
-//! Signed depot tool registry (`enclave-depot-lock.json`, FS-704 §4.2.3–§4.2.4,
+//! Signed MCP tool registry (`enclave-mcp-lock.json`, FS-704 §4.2.3–§4.2.4,
 //! GAP-04 / GAP-06).
 //!
 //! Every fact the PDP needs about a tool — action class, sink clearance,
@@ -13,7 +13,7 @@
 //! action class is `A2`, and it has no row-bound argument.
 //!
 //! Distribution: the lock is a TUF target resolved through UID 702 (GAP-20,
-//! Phase 2). Until then UID 704 loads it from `--depot-lock-file` and records
+//! Phase 2). Until then UID 704 loads it from `--mcp-lock-file` and records
 //! its BLAKE3 in every decision receipt.
 
 use std::collections::BTreeMap;
@@ -68,7 +68,7 @@ fn one() -> u64 {
     1
 }
 
-/// One depot server.
+/// One MCP server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServerSpec {
@@ -80,10 +80,10 @@ pub struct ServerSpec {
     pub tools: Vec<ToolSpec>,
 }
 
-/// `enclave-depot-lock.json`.
+/// `enclave-mcp-lock.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct depotLockV1 {
+pub struct McpLockV1 {
     /// Always 1.
     pub v: u8,
     /// Servers.
@@ -112,10 +112,10 @@ pub struct ToolRegistry {
 impl ToolRegistry {
     /// Parse and validate a lock file.
     pub fn load(bytes: &[u8]) -> EnclaveResult<Self> {
-        let lock: depotLockV1 =
-            serde_json::from_slice(bytes).map_err(|e| err!(EINVAL, "depot_LOCK_PARSE", "{e}"))?;
+        let lock: McpLockV1 =
+            serde_json::from_slice(bytes).map_err(|e| err!(EINVAL, "MCP_LOCK_PARSE", "{e}"))?;
         if lock.v != 1 {
-            fail!(EINVAL, "depot_LOCK_VERSION");
+            fail!(EINVAL, "MCP_LOCK_VERSION");
         }
         let mut r = Self {
             lock_blake3: blake3::hash(bytes).to_hex().to_string(),
@@ -127,16 +127,16 @@ impl ToolRegistry {
                 if t.canonical_verb.is_empty()
                     || !t.canonical_verb.bytes().all(|b| b.is_ascii_alphabetic())
                 {
-                    fail!(EINVAL, "depot_LOCK_VERB", "{}/{}", s.server, t.name);
+                    fail!(EINVAL, "MCP_LOCK_VERB", "{}/{}", s.server, t.name);
                 }
                 if t.max_rows == 0 || (t.row_count_arg.is_none() && t.max_rows != 1) {
-                    fail!(EINVAL, "depot_LOCK_ROWS", "{}/{}", s.server, t.name);
+                    fail!(EINVAL, "MCP_LOCK_ROWS", "{}/{}", s.server, t.name);
                 }
                 if t.max_rows > 1 && t.action_class < ActionClass::A4 && t.output_conf >= Conf::C3 {
                     // FS-703 §3.1: any `> 1`-row export of confidential data is `A4`.
                     fail!(
                         EINVAL,
-                        "depot_LOCK_BULK_REQUIRES_A4",
+                        "MCP_LOCK_BULK_REQUIRES_A4",
                         "{}/{}",
                         s.server,
                         t.name
@@ -144,7 +144,7 @@ impl ToolRegistry {
                 }
             }
             if r.servers.insert(s.server.clone(), s).is_some() {
-                fail!(EINVAL, "depot_LOCK_DUPLICATE_SERVER");
+                fail!(EINVAL, "MCP_LOCK_DUPLICATE_SERVER");
             }
         }
         Ok(r)
@@ -171,7 +171,7 @@ impl ToolRegistry {
 
     /// Resolve `(server, tool)`; unknown tools get the conservative default.
     pub fn resolve(&self, server: &str, tool: &str) -> ResolvedTool {
-        let uri = format!("depot://{server}/{tool}");
+        let uri = format!("mcp://{server}/{tool}");
         match self
             .servers
             .get(server)
@@ -361,6 +361,6 @@ mod tests {
         v["servers"][0]["tools"][0]["output_conf"] = "C4".into();
         assert!(ToolRegistry::load(&serde_json::to_vec(&v).unwrap())
             .unwrap_err()
-            .is("depot_LOCK_BULK_REQUIRES_A4"));
+            .is("MCP_LOCK_BULK_REQUIRES_A4"));
     }
 }

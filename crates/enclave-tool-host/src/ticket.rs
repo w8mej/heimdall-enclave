@@ -1,4 +1,4 @@
-//! Execution tickets for WASI / depot tool calls (GAP-04, GAP-18).
+//! Execution tickets for WASI / MCP tool calls (GAP-04, GAP-18).
 //!
 //! Tools execute only with a single-use execution ticket issued by UID 704,
 //! signed with UID 704's grant/policy key, binding arguments, row bound, and expiry.
@@ -25,7 +25,7 @@ pub enum RowFormat {
 pub struct ExecutionTicket {
     /// Unique ticket identifier (for replay protection).
     pub ticket_id: String,
-    /// Target depot server name.
+    /// Target MCP server name.
     pub server: String,
     /// Target tool name.
     pub tool_name: String,
@@ -37,7 +37,7 @@ pub struct ExecutionTicket {
     pub issued_at_unix_ns: u64,
     /// Expiry timestamp in UNIX epoch nanoseconds.
     pub expires_at_unix_ns: u64,
-    /// Digest of an issuer-approved precompiled native module; absent for depot calls.
+    /// Digest of an issuer-approved precompiled native module; absent for MCP calls.
     #[serde(default)]
     pub module_blake3: Option<[u8; 32]>,
     /// Issuer-selected output interpretation.

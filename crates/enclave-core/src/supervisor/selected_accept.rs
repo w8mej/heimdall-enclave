@@ -94,9 +94,12 @@ impl<S:NamedSocket> WorkerOwner<S> {
             }
             let progress=match service {
                 Service::Primary {tracker,held_status}=>{
-                    let console_user=crate::fsutil::console_uid();
+                    // Never root or a fallback UID; still read once here
+                    // (YKD-14: the selected path's static policy is open).
+                    let console_user=crate::runtime_paths::console_uid();
                     let policy=if mode.deny() {ipc::PeerPolicy::allow([])} else {super::primary_peer_policy(dev,me,console_user)};
-                    let handler=Arc::new(super::primary_handler(root,dev,me,console_user,tracker,held_status));
+                    let wipes=Arc::new(super::WipeChannels::new(&root,dev,None));
+                    let handler=Arc::new(super::primary_handler(root,dev,me,Arc::new(move||console_user),tracker,held_status,wipes));
                     let listener=self.socket.take(originals,end).map_err(|error|Failure::from(Stage::Duplicate,error))?;
                     self.socket.current(originals,end).map_err(|error|Failure::from(Stage::SocketBefore,error))?;self.control(end)?;
                     ipc::spawn_monitored(listener,policy,handler,self.stop.clone())

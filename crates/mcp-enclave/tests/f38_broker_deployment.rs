@@ -1,7 +1,7 @@
 //! Private rendered assets and redirected inert removal fixtures. No installed
 //! host, account, PF, launchd job, entitlement or APFS operation is modified.
 use std::{path::{Path,PathBuf},os::unix::fs::PermissionsExt,process::Command};
-use depot_enclave::launchd::{self,Layout};
+use mcp_enclave::launchd::{self,Layout};
 struct Fixture(PathBuf);
 impl Fixture {fn new()->Self{let p=std::env::temp_dir().join(format!("mc-f38-deploy-{:x}",enclave_core::rng::u64()));std::fs::create_dir(&p).unwrap();Self(p)}fn write(&self,path:&str,body:&str){let path=self.0.join(path);std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(&path,body).unwrap();std::fs::set_permissions(path,std::fs::Permissions::from_mode(0o700)).unwrap();}}
 impl Drop for Fixture{fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}

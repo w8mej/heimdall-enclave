@@ -15,6 +15,8 @@ pub mod hid;
 pub mod macos_hid;
 pub mod mds;
 pub mod pin;
+pub mod relay;
+pub mod relay_reconnect;
 pub mod selected_owner;
 pub mod selected_transport_lifetime;
 pub mod transport;

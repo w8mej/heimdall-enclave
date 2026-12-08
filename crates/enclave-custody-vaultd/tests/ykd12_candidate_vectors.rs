@@ -7,7 +7,7 @@ use serde_json::Value;
 use enclave_custody_vaultd::ctap::{assertion::{verify_assertion, AssertionResponse, CredentialKey, EnrolledCredential, SignCountStore}, rp_id_hash};
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("fixtures/vector-2.json")).unwrap()
+    serde_json::from_str(include_str!("../../../docs/remediation/yubikey-execution-20261115/agent3/protocol-candidate/vector-2.json")).unwrap()
 }
 fn h(data: &[u8]) -> [u8; 32] { Sha256::digest(data).into() }
 fn preimages(intent: &Value, context: &Value, sep_signature: &[u8]) -> (Vec<u8>, Vec<u8>) {

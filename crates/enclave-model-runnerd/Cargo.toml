@@ -29,6 +29,10 @@ default = []
 # Native MLX compute worker linking the system libmlxc (L1 alpha M1).
 # Development backend; see docs/L1_ALPHA_ROADMAP.md.
 mlx-native = []
+# B8.2 installed fixture fleet only: the MLX backends load in a release
+# build, through the bundled worker at its installed path. Never in a
+# production build (C, static MLX and a security review, is that gate).
+fixture-mlx = []
 
 [[bin]]
 name = "enclave-model-runnerd"

@@ -7,7 +7,7 @@
 //! | [`cedar_engine`] | Native `cedar-policy` PDP, strict schema validation |
 //! | [`pdp`] | `Allow ⇔ Cedar ∧ Biscuit`; `declassify_enum` QIF settlement |
 //! | [`delegation`] | Additive QIF conservation, depth `<= 4`, 64 calls/tree |
-//! | [`registry`] | Signed depot lock: every tool fact the PDP uses; default-conservative unannotated tools |
+//! | [`registry`] | Signed MCP lock: every tool fact the PDP uses; default-conservative unannotated tools |
 //! | [`tools`] | `blake3(JCS(tools/list))` pins; no-follow `openat` |
 //! | [`flow_fsm`] | `FlowGateFSM` |
 //! | [`service`] | IPC API |
@@ -17,7 +17,7 @@
 pub mod cedar_engine;
 pub mod context_dag;
 pub mod delegation;
-/// Daemon entry point (shared by the binary and `depot-enclave __daemon`).
+/// Daemon entry point (shared by the binary and `mcp-enclave __daemon`).
 pub mod entry;
 /// Trusted offline-artifact transport for authenticated live plan execution.
 pub mod execution_host;

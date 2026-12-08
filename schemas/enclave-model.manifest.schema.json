@@ -41,7 +41,11 @@
     "artifact": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["cas_uri", "blake3", "sha256"],
+      "required": [
+        "cas_uri",
+        "blake3",
+        "sha256"
+      ],
       "properties": {
         "cas_uri": {
           "type": "string",
@@ -60,7 +64,11 @@
           "pattern": "^[0-9a-f]{64}$"
         },
         "format": {
-          "enum": ["safetensors", "gguf", "mlpackage"]
+          "enum": [
+            "safetensors",
+            "gguf",
+            "mlpackage"
+          ]
         }
       }
     },
@@ -75,7 +83,9 @@
     "output_caps": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["max_output_bytes"],
+      "required": [
+        "max_output_bytes"
+      ],
       "properties": {
         "max_output_bytes": {
           "type": "integer",
@@ -108,7 +118,12 @@
     "calibration": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ece_max", "bins", "binning", "dataset"],
+      "required": [
+        "ece_max",
+        "bins",
+        "binning",
+        "dataset"
+      ],
       "properties": {
         "ece_max": {
           "type": "number",
@@ -187,7 +202,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["role", "cas_uri", "eager_hydrate_required"],
+        "required": [
+          "role",
+          "cas_uri",
+          "eager_hydrate_required"
+        ],
         "properties": {
           "role": {
             "type": "string",
@@ -215,7 +234,9 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "enum": ["SPECULATIVE_OR_RECURRENT_DEPTH"]
+        "enum": [
+          "SPECULATIVE_OR_RECURRENT_DEPTH"
+        ]
       }
     },
     "topology_fingerprint_blake3": {
@@ -227,14 +248,24 @@
       "additionalProperties": false,
       "properties": {
         "min_chip": {
-          "enum": ["M1", "M2", "M3", "M4", "M5"]
+          "enum": [
+            "M1",
+            "M2",
+            "M3",
+            "M4",
+            "M5"
+          ]
         },
         "min_unified_ram_gb": {
           "type": "integer",
           "minimum": 8
         },
         "preferred_backend": {
-          "enum": ["MLX_METAL", "COREML_ANE", "COREML_GPU"]
+          "enum": [
+            "MLX_METAL",
+            "COREML_ANE",
+            "COREML_GPU"
+          ]
         },
         "ane_mil_subgraphs": {
           "type": "array",
@@ -249,7 +280,11 @@
       "additionalProperties": false,
       "properties": {
         "min_swarm_profile": {
-          "enum": ["L1", "L2", "L3"]
+          "enum": [
+            "L1",
+            "L2",
+            "L3"
+          ]
         },
         "qif_max_millibits_per_record": {
           "type": "integer",
@@ -305,7 +340,9 @@
         }
       },
       "then": {
-        "required": ["world_planner_caps"]
+        "required": [
+          "world_planner_caps"
+        ]
       }
     },
     {
@@ -319,7 +356,10 @@
       "then": {
         "properties": {
           "output_caps": {
-            "required": ["max_output_bytes", "max_diffusion_steps"]
+            "required": [
+              "max_output_bytes",
+              "max_diffusion_steps"
+            ]
           }
         }
       }
@@ -329,7 +369,10 @@
     "license_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["spdx_id", "allow_p2p_seeding"],
+      "required": [
+        "spdx_id",
+        "allow_p2p_seeding"
+      ],
       "properties": {
         "spdx_id": {
           "type": "string",

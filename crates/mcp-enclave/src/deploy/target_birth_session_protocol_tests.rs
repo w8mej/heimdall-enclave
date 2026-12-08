@@ -167,7 +167,7 @@ fn pickup() -> Value {
     json!({"version":1,"kind":"depot-dedicated-birth-public-inputs","target_id":"ykft-public-test","descriptor_sha256":"ab".repeat(32),
         "package_root":"/public/package","initial_sources":roles.into_iter().enumerate().map(|(index,role)|json!({"role":role,
             "path":format!("/public/package/initial/{index}"),"sha256":"cd".repeat(32),"size":17})).collect::<Vec<_>>(),
-        "remaining_staged_sources":[{"relative":"bin/depot-enclave","path":"/public/package/stage/bin/depot-enclave","sha256":"ef".repeat(32),"size":31}],
+        "remaining_staged_sources":[{"relative":"bin/mcp-enclave","path":"/public/package/stage/bin/mcp-enclave","sha256":"ef".repeat(32),"size":31}],
         "software_release_config":"/public/software/config.json","operator_runtime_pin_record":"/public/runtime/record.json"})
 }
 #[test]

@@ -1,11 +1,9 @@
 import copy
 import importlib.util
-import unittest
 from pathlib import Path
+import unittest
 
-spec = importlib.util.spec_from_file_location(
-    "audit_chips", Path(__file__).parents[1] / "audit_chips.py"
-)
+spec = importlib.util.spec_from_file_location("audit_chips", Path(__file__).parents[1] / "audit_chips.py")
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
 
@@ -21,12 +19,8 @@ class ExtractedConstraintTests(unittest.TestCase):
         for probe in report["probes"]:
             with self.subTest(chip=probe["chip"]):
                 self.assertEqual(probe["outcome"], "COUNTEREXAMPLE")
-                a, b = copy.deepcopy(probe["first_trace"]), copy.deepcopy(
-                    probe["second_trace"]
-                )
-                self.assertNotEqual(
-                    a[0][probe["output_column"]], b[0][probe["output_column"]]
-                )
+                a, b = copy.deepcopy(probe["first_trace"]), copy.deepcopy(probe["second_trace"])
+                self.assertNotEqual(a[0][probe["output_column"]], b[0][probe["output_column"]])
                 a[0][probe["output_column"]] = b[0][probe["output_column"]]
                 self.assertEqual(a, b)
 

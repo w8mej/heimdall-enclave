@@ -19,7 +19,7 @@ pub fn decisions() -> Vec<String> {
             format!("@id(\"vector{id}\")\n{effect}(principal, action in [depot::Action::\"InvokeTool\", depot::Action::\"DeclassifyEnum\"], resource) when {{ {} }};\n", predicates[*rule % 5])
         }).collect::<String>();
         let engine = CedarEngine::load(DEFAULT_SCHEMA, &source).expect("synthetic policy must validate");
-        let tool = ToolResource { name: "depot://correspondence/read".into(), action_class: ActionClass::A1,
+        let tool = ToolResource { name: "mcp://correspondence/read".into(), action_class: ActionClass::A1,
             sink_clearance: Conf::C4, namespace: "dev".into(), mutates_root: false };
         for (taint_index, taint) in [Taint::T0, Taint::T1, Taint::T2, Taint::T3].into_iter().enumerate() {
             for (conf_index, conf) in [Conf::C1, Conf::C2, Conf::C3, Conf::C4].into_iter().enumerate() {

@@ -650,7 +650,7 @@ impl CustodyVault {
             fail!(
                 EPERM,
                 "ENROLLMENT_REQUIRED",
-                "custody vault is not enrolled; run depot-enclave vault enroll"
+                "custody vault is not enrolled; run mcp-enclave vault enroll"
             );
         }
         let Some(kind) = classify(value, declared) else {
@@ -749,7 +749,7 @@ impl CustodyVault {
             fail!(
                 EPERM,
                 "ENROLLMENT_REQUIRED",
-                "custody vault is not enrolled; run depot-enclave vault enroll"
+                "custody vault is not enrolled; run mcp-enclave vault enroll"
             );
         }
         let spans = scan(text);
@@ -781,7 +781,7 @@ impl CustodyVault {
             fail!(
                 EPERM,
                 "ENROLLMENT_REQUIRED",
-                "custody vault is not enrolled; run depot-enclave vault enroll"
+                "custody vault is not enrolled; run mcp-enclave vault enroll"
             );
         }
         if grant.d_jcs != intent.d_jcs()? {

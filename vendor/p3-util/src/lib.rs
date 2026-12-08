@@ -262,7 +262,7 @@ where
         // Treat `arr` as a `sqrt(n)` by `sqrt(n)` row-major matrix. (Assume for now that `lb_n` is
         // even, i.e., `n` is a square number.) To perform bit-order reversal we:
         //  1. Bit-reverse the order of the rows. (They are contiguous in memory, so this is
-        //     basically a series of large `medepoty`s.)
+        //     basically a series of large `memcpy`s.)
         //  2. Transpose the matrix.
         //  3. Bit-reverse the order of the rows.
         //

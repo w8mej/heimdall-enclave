@@ -213,3 +213,13 @@ fn wipe_retry_preserves_quarantine_that_existed_before_cleanup(){
     match f.svc.handle(&owner(),IfcRequest::Status).unwrap(){IfcResponse::Status(s)=>assert!(s.state.contains("ssm_cleanup_pending=false")),_=>panic!()}
     assert!(f.svc.handle(&owner(),IfcRequest::BeginTurn {turn:UserTurnV1 {directive_short:"quarantine cannot be reset by wipe".into(),attachments:vec![]},attachments:vec![],tools:vec![],holder_pk:None,budget_mb:0}).unwrap_err().is("FLOW_FSM_INVALID_TRANSITION"));
 }
+
+#[test]
+fn a_lock_before_the_first_turn_does_not_quarantine_a_fresh_runtime(){
+    // B9: an installed runtime that had run nothing yet met an overnight
+    // screen lock; replaying SleepOrLock from PlanCompileT1 quarantined it
+    // and every later turn failed. Nothing to sterilize means no transition.
+    let f=Fixture::new();
+    f.svc.handle(&owner(),IfcRequest::Wipe).unwrap();f.svc.handle(&owner(),IfcRequest::Wipe).unwrap();
+    let (id,h)=f.begin(b"turn after an early lock");f.ingest(&id,&h).unwrap();f.generate(&id).unwrap();f.finish(&id).unwrap();
+}

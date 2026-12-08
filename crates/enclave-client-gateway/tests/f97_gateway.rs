@@ -120,7 +120,7 @@ impl ArtifactFixture {
         ])
         .unwrap();
         args.extra = [
-            ("depot-lock-file", root.join("lock.json")),
+            ("mcp-lock-file", root.join("lock.json")),
             ("policy-key-file", root.join("issuer")),
             ("tool-artifact-manifest", root.join("manifest.json")),
             ("tool-build-key-file", root.join("build-public")),
@@ -216,7 +216,7 @@ impl Running {
     }
     fn submit(&self, external: bool, tools: bool) -> (String, Option<serde_bytes::ByteBuf>) {
         let turn=enclave_core::user_turn::UserTurnV1 {directive_short:"native gateway fixture".into(), attachments:vec![]};
-        let tools=if tools {vec![enclave_agent_runtime::turn::ToolSignature {name:"depot://fixture/read".into(),description:String::new(),params:vec![]}]} else {vec![]};
+        let tools=if tools {vec![enclave_agent_runtime::turn::ToolSignature {name:"mcp://fixture/read".into(),description:String::new(),params:vec![]}]} else {vec![]};
         let request=if external {Request::SubmitTurn {turn,attachments:vec![],tools,budget_mb:0,holder_pk:Some([44;32])}}
             else {Request::SubmitExecutableTurn {turn,attachments:vec![],tools,budget_mb:0}};
         let Response::Plan {turn_id,root_token,..}=self.call(&request).unwrap() else {panic!("plan required")};

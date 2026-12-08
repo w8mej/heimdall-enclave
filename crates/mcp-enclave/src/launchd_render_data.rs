@@ -57,7 +57,9 @@ pub(super) struct Layout {
     profile: String,
     custody_app: String,
     fido_emulator: bool,
+    mlx_worker: bool,
     custody_authority: Option<CustodyPaths>,
+    enterprise_authority: Option<String>,
     deployment: Option<TargetData>,
 }
 impl Layout {
@@ -71,6 +73,7 @@ impl Layout {
             profile: layout.profile.clone(),
             custody_app: layout.custody_app.clone(),
             fido_emulator: layout.fido_emulator,
+            mlx_worker: layout.mlx_worker,
             custody_authority: layout
                 .custody_authority
                 .as_ref()
@@ -83,6 +86,7 @@ impl Layout {
                         .map(Path::to_owned)
                         .collect(),
                 }),
+            enterprise_authority: layout.enterprise_authority.clone(),
             deployment: layout.deployment.as_ref().map(|checked| TargetData {
                 target: checked.target().clone(),
                 descriptor: checked.config_path().to_owned(),
@@ -199,8 +203,13 @@ impl Layout {
     pub fn yubikey_transport(&self) -> String {
         if self.fido_emulator {
             format!("emulated:{}", self.fido_socket())
-        } else {
+        } else if self.deployment.is_some() {
+            // Dedicated targets bind the native selected HID handle.
             "hid".into()
+        } else {
+            // Installed custody (`_piivault`) gets kIOReturnNotPrivileged from
+            // IOKit HID; the console user's intent helper relays the key.
+            format!("relay:{}", self.socket_dir)
         }
     }
     /// The intent socket UID 703 connects to (GAP-14).
@@ -240,7 +249,9 @@ impl Layout {
             profile: self.profile.clone(),
             custody_app: seatbelt_path(&self.custody_app),
             fido_emulator: self.fido_emulator,
+            mlx_worker: self.mlx_worker,
             custody_authority: self.custody_authority.clone(),
+            enterprise_authority: self.enterprise_authority.as_deref().map(seatbelt_path),
             deployment: self.deployment.clone(),
         }
     }
@@ -301,18 +312,21 @@ pub fn daemon_args(d: DaemonId, l: &Layout) -> Vec<String> {
             l.support_file("oidc-broker-identity.json", OIDC_IDENTITY_CONFIG),
         ]),
         DaemonId::AgentRuntime => {
-            // GAP-06: the signed depot lock (a TUF target resolved by UID 702 in
+            // GAP-06: the signed MCP lock (a TUF target resolved by UID 702 in
             // Phase 2, GAP-20); absent ⇒ every tool is default-conservative.
             a.extend([
                 "--policy-key-file".into(),
                 format!("{st}/ifc/ifc-policy.key"),
-                "--depot-lock-file".into(),
-                format!("{st}/ifc/enclave-depot-lock.json"),
+                "--mcp-lock-file".into(),
+                format!("{st}/ifc/enclave-mcp-lock.json"),
             ])
         }
         DaemonId::ZkAuditor => {
             a.extend(["--strike-file".into(), format!("{st}/zk/zk-strikes.json")])
         }
+    }
+    if let Some(dir) = &l.enterprise_authority {
+        a.extend(enterprise_args(d, dir, &l.state_dir));
     }
     if d == DaemonId::CustodyVault {
         if let Some(config) = &l.custody_authority {
@@ -326,6 +340,39 @@ pub fn daemon_args(d: DaemonId, l: &Layout) -> Vec<String> {
     a
 }
 
+/// Enterprise membership authority files in the installed directory.
+pub const ENTERPRISE_ISSUER_FILE: &str = "issuer.pub";
+/// Signed enterprise policy file in the installed directory.
+pub const ENTERPRISE_POLICY_FILE: &str = "policy.json";
+/// CAS's membership proof seed in its state directory.
+pub const ENTERPRISE_HOLDER_FILE: &str = "enterprise-holder.key";
+/// Principal CAS proves: the fixture policy's single member
+/// (`fixture_authority`). An organization's authority names its own.
+pub const ENTERPRISE_PRINCIPAL: &str = crate::dev_enterprise::PRINCIPAL;
+
+/// Custody and CAS pin the issuer and read the policy; CAS also proves
+/// membership with its holder seed. Other daemons get nothing.
+fn enterprise_args(d: DaemonId, dir: &str, state_dir: &str) -> Vec<String> {
+    if !matches!(d, DaemonId::CustodyVault | DaemonId::SwarmSync) {
+        return Vec::new();
+    }
+    let mut a = vec![
+        "--enterprise-issuer-key-file".into(),
+        format!("{dir}/{ENTERPRISE_ISSUER_FILE}"),
+        "--enterprise-policy-file".into(),
+        format!("{dir}/{ENTERPRISE_POLICY_FILE}"),
+    ];
+    if d == DaemonId::SwarmSync {
+        a.extend([
+            "--enterprise-principal".into(),
+            ENTERPRISE_PRINCIPAL.into(),
+            "--enterprise-key-seed-file".into(),
+            format!("{state_dir}/{}/{ENTERPRISE_HOLDER_FILE}", d.dir_name()),
+        ]);
+    }
+    a
+}
+
 /// Allocator settings for every daemon, in its plist and in the dev fleet.
 /// The physical-footprint ceilings (48 MiB for UIDs 701/702) count memory
 /// the allocator keeps after `free`. On macOS 26 the default large-block
@@ -336,6 +383,11 @@ pub fn daemon_args(d: DaemonId, l: &Layout) -> Vec<String> {
 pub const DAEMON_MALLOC_ENV: [(&str, &str); 2] =
     [("MallocNanoZone", "0"), ("MallocLargeCache", "0")];
 
+/// UID 701's process limit when it runs the fixture MLX worker: the runner
+/// plus one worker per native graph mode (llama, rwkv7, eagle3, vjepa2,
+/// llada), since each bound class keeps its worker alive.
+pub(super) const MLX_WORKER_PROCESS_LIMIT: u32 = 6;
+
 /// Render the plist for one daemon.
 pub fn plist(d: DaemonId, l: &Layout) -> String {
     let label = l.job_label(&d.launchd_label());
@@ -344,11 +396,18 @@ pub fn plist(d: DaemonId, l: &Layout) -> String {
     let mut args = vec!["/usr/bin/sandbox-exec".to_owned(), "-f".into(), sb, bin];
     args.extend(daemon_args(d, l));
     let rss = d.rss_ceiling_bytes();
-    let process_type = if d == DaemonId::CustodyVault {
-        "Adaptive"
+    // RLIMIT_NPROC is per UID: one process unless UID 701 runs the fixture
+    // MLX worker (B8.2), whose native modes need one child each.
+    let processes = if d == DaemonId::ModelRunner && l.mlx_worker {
+        MLX_WORKER_PROCESS_LIMIT
     } else {
-        "Background"
+        1
     };
+    // Owner decision 2026-12-02: every daemon is Adaptive. As Background,
+    // macOS throttled the runner, CAS, runtime and ZK so hard at logout that
+    // none handled the supervisor's wipe within the 1 s fan-out bound
+    // (custody, already Adaptive, always did), and each was killed.
+    let process_type = "Adaptive";
     let mut s = String::new();
     s.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n");
     let _ = writeln!(s, "\t<key>Label</key>\n\t<string>{label}</string>");
@@ -372,7 +431,7 @@ pub fn plist(d: DaemonId, l: &Layout) -> String {
         "\t<key>LowPriorityIO</key>\n\t<true/>\n\t<key>Umask</key>\n\t<integer>63</integer>\n",
     );
     for k in ["SoftResourceLimits", "HardResourceLimits"] {
-        let _ = writeln!(s, "\t<key>{k}</key>\n\t<dict>\n\t\t<key>Core</key>\n\t\t<integer>0</integer>\n\t\t<key>ResidentSetSize</key>\n\t\t<integer>{rss}</integer>\n\t\t<key>NumberOfFiles</key>\n\t\t<integer>256</integer>\n\t\t<key>NumberOfProcesses</key>\n\t\t<integer>1</integer>\n\t</dict>");
+        let _ = writeln!(s, "\t<key>{k}</key>\n\t<dict>\n\t\t<key>Core</key>\n\t\t<integer>0</integer>\n\t\t<key>ResidentSetSize</key>\n\t\t<integer>{rss}</integer>\n\t\t<key>NumberOfFiles</key>\n\t\t<integer>256</integer>\n\t\t<key>NumberOfProcesses</key>\n\t\t<integer>{processes}</integer>\n\t</dict>");
     }
     s.push_str("\t<key>EnvironmentVariables</key>\n\t<dict>\n");
     for (key, value) in DAEMON_MALLOC_ENV {
@@ -397,7 +456,7 @@ pub fn supervisor_plist(l: &Layout) -> String {
     );
     s.push_str("\t<key>ProgramArguments</key>\n\t<array>\n");
     let mut args = vec![
-        format!("{}/depot-enclave", l.bin_dir),
+        format!("{}/mcp-enclave", l.bin_dir),
         "--profile".into(),
         l.profile.clone(),
         "supervise".into(),
@@ -486,10 +545,19 @@ pub fn intent_plist(l: &Layout) -> String {
     }
     s.push_str("\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n");
     s.push_str("\t<key>KeepAlive</key>\n\t<true/>\n\t<key>ThrottleInterval</key>\n\t<integer>1</integer>\n\t<key>ProcessType</key>\n\t<string>Interactive</string>\n");
+    // launchd opens the log as the console user, who cannot create files in
+    // the root 0755 audit root (EX_CONFIG): the default install logs in a
+    // directory install.sh creates for that user. Dedicated targets keep
+    // their own audit layout.
+    let log = if l.deployment.is_some() {
+        format!("{}/intent.log", l.audit_dir)
+    } else {
+        format!("{}/{INTENT_LOG_DIR}/intent.log", l.audit_dir)
+    };
     let _ = writeln!(
         s,
-        "\t<key>StandardOutPath</key>\n\t<string>{0}/intent.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>{0}/intent.log</string>",
-        l.audit_dir
+        "\t<key>StandardOutPath</key>\n\t<string>{0}</string>\n\t<key>StandardErrorPath</key>\n\t<string>{0}</string>",
+        esc(&log)
     );
     s.push_str("</dict>\n</plist>\n");
     s
@@ -546,6 +614,9 @@ pub fn oidc_plist_for_layout(l: &Layout) -> String {
         )
 }
 
+/// Console-user log directory of the intent agent under the audit root.
+pub const INTENT_LOG_DIR: &str = "intent";
+
 /// The detached model hydration worker LaunchDaemon (FS-706 §3.3, D-R8):
 /// runs as `_enclavecas` to process async hydration requests in the background.
 pub fn hydrate_plist(l: &Layout) -> String {
@@ -555,7 +626,7 @@ pub fn hydrate_plist(l: &Layout) -> String {
     let _ = writeln!(s, "\t<key>Label</key>\n\t<string>{label}</string>");
     s.push_str("\t<key>ProgramArguments</key>\n\t<array>\n");
     let mut args = vec![
-        format!("{}/depot-enclave", l.bin_dir),
+        format!("{}/mcp-enclave", l.bin_dir),
         "deploy".into(),
         "hydrate-worker".into(),
     ];
@@ -583,10 +654,14 @@ pub fn hydrate_plist(l: &Layout) -> String {
     s.push_str("\t<key>WatchPaths</key>\n\t<array>\n");
     let _ = writeln!(s, "\t\t<string>{}/jobs</string>", esc(&l.socket_dir));
     s.push_str("\t</array>\n\t<key>ThrottleInterval</key>\n\t<integer>2</integer>\n");
+    // launchd opens the log as the job's user; the shared audit root is
+    // root 0755, so the log lives in UID 702's own journal directory or the
+    // job never starts (EX_CONFIG, B8 first install).
     let _ = writeln!(
         s,
-        "\t<key>StandardOutPath</key>\n\t<string>{0}/hydrate.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>{0}/hydrate.log</string>",
-        l.audit_dir
+        "\t<key>StandardOutPath</key>\n\t<string>{0}/{1}/hydrate.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>{0}/{1}/hydrate.log</string>",
+        l.audit_dir,
+        DaemonId::SwarmSync.dir_name()
     );
     s.push_str("</dict>\n</plist>\n");
     s
@@ -653,6 +728,7 @@ pub fn fido_sandbox_profile(l: &Layout) -> String {
         l.socket_dir, l.audit_dir, l.state_dir
     );
     let _ = writeln!(s, "(allow file-read* file-write* (subpath \"{0}/{d}\") (subpath \"{1}/{d}\") (subpath \"{2}/{d}\"))", l.socket_dir, l.audit_dir, l.state_dir);
+    state_ancestor_rules(&mut s, &l.state_dir);
     let _ = writeln!(
         s,
         "(allow network-bind network-inbound (local unix-socket (subpath \"{}/{d}\")))",
@@ -815,6 +891,7 @@ pub fn browser_sandbox_profile(l: &Layout) -> String {
         "(allow file-read* file-write* (subpath \"{0}/{d}\") (subpath \"{1}/{d}\") (subpath \"{2}/{d}\"))",
         l.socket_dir, l.audit_dir, l.state_dir
     );
+    state_ancestor_rules(&mut s, &l.state_dir);
     let _ = writeln!(
         s,
         "(allow network-bind network-inbound (local unix-socket (subpath \"{}/{d}\")))",
@@ -873,7 +950,7 @@ pub fn sandbox_profile(d: DaemonId, l: &Layout) -> String {
     l.deployment_read_rules(&mut s);
     s.push_str("(allow signal (target self))\n(allow sysctl-read)\n(allow mach-lookup (global-name \"com.apple.system.logger\"))\n");
     s.push_str(";; Peer code-identity verification (Security.framework / SecCode)\n(allow mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd.xpc\"))\n");
-    s.push_str(";; System power monitoring (GAP-16)\n(allow iokit-open (iokit-user-client-class \"IOPMrootDomain\"))\n(allow mach-lookup (global-name \"com.apple.iokit.powerdxpc\") (global-name \"com.apple.PowerManagement.control\"))\n");
+    s.push_str(";; System power monitoring (GAP-16): IORegisterForSystemPower opens the root\n;; domain's user client, RootDomainUserClient (not the IOPMrootDomain service).\n(allow iokit-open (iokit-user-client-class \"RootDomainUserClient\"))\n(allow mach-lookup (global-name \"com.apple.iokit.powerdxpc\") (global-name \"com.apple.PowerManagement.control\"))\n");
     let _ = writeln!(
         s,
         ";; Supervisor Mach exception port (GAP-12)\n(allow mach-lookup (global-name \"{}\"))",
@@ -904,6 +981,7 @@ pub fn sandbox_profile(d: DaemonId, l: &Layout) -> String {
         l.state_dir,
         d.dir_name()
     );
+    state_ancestor_rules(&mut s, &l.state_dir);
     let _ = writeln!(
         s,
         "(allow network-bind network-inbound (local unix-socket (subpath \"{}/{}\")))",
@@ -915,6 +993,13 @@ pub fn sandbox_profile(d: DaemonId, l: &Layout) -> String {
         "(allow network-outbound (remote unix-socket (subpath \"{}\")))",
         l.socket_dir
     );
+    if let (Some(dir), DaemonId::CustodyVault | DaemonId::SwarmSync) = (&l.enterprise_authority, d)
+    {
+        let _ = writeln!(
+            s,
+            ";; Root-protected public enterprise membership authority (files only).\n(allow file-read* (literal \"{dir}/{ENTERPRISE_ISSUER_FILE}\") (literal \"{dir}/{ENTERPRISE_POLICY_FILE}\"))"
+        );
+    }
     match d {
         DaemonId::SwarmSync => {
             let _ = writeln!(
@@ -971,6 +1056,10 @@ pub fn sandbox_profile(d: DaemonId, l: &Layout) -> String {
             let oidc_identity =
                 seatbelt_path(&l.support_file("oidc-broker-identity.json", OIDC_IDENTITY_CONFIG));
             let _ = writeln!(s, ";; Public protected OIDC peer/session binding.\n(allow file-read* (literal \"{oidc_identity}\"))");
+            // A daemon has no GUI session: the current console session (UID and
+            // audit session, for the OIDC broker binding) is read from configd's
+            // State:/Users/ConsoleUser, read-only (oidc_acquisition.rs).
+            s.push_str(";; Console session lookup (SCDynamicStore State:/Users/ConsoleUser).\n(allow mach-lookup (global-name \"com.apple.SystemConfiguration.configd\"))\n");
             s.push_str("(allow mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd.xpc\") (global-name \"com.apple.ctkd.token-client\") (global-name \"com.apple.CoreAuthentication.daemon\") (global-name \"com.apple.coreauthd\"))\n");
             let mds = seatbelt_path(&l.support_file("fido-mds.json", FIDO_MDS_FILE));
             let _ = writeln!(
@@ -985,6 +1074,16 @@ pub fn sandbox_profile(d: DaemonId, l: &Layout) -> String {
             s.push_str("(allow iokit-open (iokit-user-client-class \"AGXDeviceUserClient\") (iokit-user-client-class \"IOAccelerator\") (iokit-user-client-class \"IOSurfaceRootUserClient\"))\n");
             s.push_str("(allow mach-lookup (global-name \"com.apple.AGXCompilerService\"))\n");
             s.push_str(";; Thermal pressure (notifyd) and power-source state (IOPS) for the speculative class (GAP-37).\n(allow mach-lookup (global-name \"com.apple.system.notification_center\") (global-name \"com.apple.iokit.powerdxpc\") (global-name \"com.apple.PowerManagement.control\"))\n");
+            if l.mlx_worker {
+                // B8.2 fixture only: exec exactly the bundled native MLX worker
+                // and read its root-owned libraries and Metal library. The
+                // worker inherits this profile; nothing else is executable.
+                // The runner must be able to kill its own worker (B8.2: a
+                // denied kill hung every later bind).
+                let worker = format!("{}/enclave-mlx-worker", l.bin_dir);
+                let lib = format!("{}/lib", l.bin_dir.trim_end_matches("/bin"));
+                let _ = writeln!(s, ";; Fixture MLX worker (B8.2).\n(allow process-fork)\n(allow signal (target children))\n(allow process-exec (literal \"{worker}\"))\n(allow file-read* (literal \"{worker}\") (subpath \"{lib}\"))");
+            }
         }
     }
     s
@@ -1066,7 +1165,7 @@ mkuser() { # name uid primary-gid
 ///   `0640`, so only `_enclavezk` (the group's sole member) reads them (GAP-10);
 /// * `<state_dir>/<suffix>` `daemon:daemon 0700`.
 pub fn provision_script(l: &Layout) -> String {
-    let mut s = String::from("#!/bin/sh\n# Generated by `depot-enclave launchd render` — do not edit (GAP-01, GAP-36).\n# Provisions daemon accounts, socket client groups and per-daemon directories.\nset -eu\n[ \"$(id -u)\" -eq 0 ] || { echo \"provision: must run as root\" >&2; exit 1; }\nOS=$(uname -s)\n\n");
+    let mut s = String::from("#!/bin/sh\n# Generated by `mcp-enclave launchd render` — do not edit (GAP-01, GAP-36).\n# Provisions daemon accounts, socket client groups and per-daemon directories.\nset -eu\n[ \"$(id -u)\" -eq 0 ] || { echo \"provision: must run as root\" >&2; exit 1; }\nOS=$(uname -s)\n\n");
     // GAP-36: idempotent per attribute (`dscl -create <record> <attr>`
     // creates a missing record and never fails on an existing one), and it
     // refuses, naming the conflict, to adopt a name or ID that already
@@ -1319,10 +1418,12 @@ fn public_layout(raw: &[u8], descriptor: &Path, manifest: &[u8]) -> EnclaveResul
         profile: "L2".into(),
         custody_app: l.custody_bundle.display().to_string(),
         fido_emulator: false,
+        mlx_worker: false,
         custody_authority: Some(CustodyPaths {
             manifest: target.authority_config.clone(),
             files,
         }),
+        enterprise_authority: None,
         deployment: Some(TargetData {
             target,
             descriptor: descriptor.to_owned(),
@@ -1386,3 +1487,18 @@ pub(super) fn public_artifacts(
 #[cfg(test)]
 #[path = "launchd_render_data_tests.rs"]
 mod tests;
+
+/// The sealed-state opener walks from `/` with `openat(O_DIRECTORY|O_NOFOLLOW)`
+/// on every component (`sealed::BoundedDirectory`), and Seatbelt requires
+/// `file-read-data` on each directory opened, though nothing is enumerated.
+/// Literal rules grant no child reads or writes. Without them every installed
+/// daemon's state open fails `STATE_PRIVATE_PATH` (EPERM) at first start.
+fn state_ancestor_rules(s: &mut String, state_dir: &str) {
+    for parent in Path::new(state_dir).ancestors() {
+        let _ = writeln!(
+            s,
+            "(allow file-read-data file-read-metadata (literal \"{}\"))",
+            parent.display()
+        );
+    }
+}

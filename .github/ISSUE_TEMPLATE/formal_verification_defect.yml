@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Heimdall-Enclave maintains **43 mechanized Lean 4 formal verification modules** (`proofs/lean4/Enclave/`) proving zero-trust information flow, cryptographic combiners, crash consistency, and microarchitectural timing invariance with **0 unproven `sorry` axioms**.
-
+        
         Use this template to report proof gaps, over-simplifying model assumptions, missing pre-conditions, or discrepancies between Lean theorems and the native Rust implementations.
   - type: dropdown
     id: proof_module

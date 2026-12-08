@@ -139,21 +139,18 @@ impl DevRepo {
     /// Sign a target from a bounded reader, without loading model bytes into RAM.
     /// This remains the explicit development signer, never production authority.
     pub fn add_target_reader<R: std::io::Read + std::io::Seek>(&mut self, name: &str, input: &mut R, custom: Value) -> EnclaveResult<()> {
-        use sha2::{Digest, Sha256};
-        use std::io::SeekFrom;
-        input.seek(SeekFrom::Start(0)).map_err(|e| err!(EIO, "DEVTUF_READ", "{e}"))?;
-        let mut buffer=[0u8;64*1024];let mut length=0u64;
-        let mut bh=blake3::Hasher::new();let mut sh=Sha256::new();
-        loop {
-            let n=input.read(&mut buffer).map_err(|e|err!(EIO,"DEVTUF_READ","{e}"))?;
-            if n==0 {break;}
-            length=length.checked_add(n as u64).ok_or_else(||err!(E2BIG,"DEVTUF_TARGET_SIZE"))?;
-            if length>crate::artifact_stream::MAX_MODEL_BYTES {return Err(err!(E2BIG,"DEVTUF_TARGET_SIZE"));}
-            bh.update(&buffer[..n]);sh.update(&buffer[..n]);
-        }
-        let hashes=BTreeMap::from([("blake3".into(),blake3::Hasher::finalize(&bh).to_hex().to_string()),("sha256".into(),hex::encode(sh.finalize()))]);
-        input.seek(SeekFrom::Start(0)).map_err(|e|err!(EIO,"DEVTUF_READ","{e}"))?;
-        self.p.targets.insert(name.into(),TargetFile { length,hashes,custom:Some(custom) });
+        let (length, hashes) = hash_reader(input)?;
+        self.add_target_file(name, TargetFile { length, hashes, custom: Some(custom) })
+    }
+
+    /// A signed target's hash (`blake3` or `sha256`), if published.
+    pub fn target_hash(&self, name: &str, algorithm: &str) -> Option<String> {
+        self.p.targets.get(name).and_then(|t| t.hashes.get(algorithm).cloned())
+    }
+
+    /// Sign a target whose length and hashes the caller already computed.
+    pub fn add_target_file(&mut self, name: &str, file: TargetFile) -> EnclaveResult<()> {
+        self.p.targets.insert(name.into(), file);
         self.publish()
     }
 
@@ -295,4 +292,29 @@ pub fn read_repo(dir: &Path) -> EnclaveResult<RepoFiles> {
         snapshot: r("snapshot.json")?,
         targets: r("targets.json")?,
     })
+}
+
+/// Length, BLAKE3 and SHA-256 of a bounded reader, rewound to the start after.
+pub fn hash_reader<R: std::io::Read + std::io::Seek>(input: &mut R) -> EnclaveResult<(u64, BTreeMap<String, String>)> {
+    use sha2::{Digest, Sha256};
+    use std::io::SeekFrom;
+    input.seek(SeekFrom::Start(0)).map_err(|e| err!(EIO, "DEVTUF_READ", "{e}"))?;
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut length = 0u64;
+    let mut bh = blake3::Hasher::new();
+    let mut sh = Sha256::new();
+    loop {
+        let n = input.read(&mut buffer).map_err(|e| err!(EIO, "DEVTUF_READ", "{e}"))?;
+        if n == 0 { break; }
+        length = length.checked_add(n as u64).ok_or_else(|| err!(E2BIG, "DEVTUF_TARGET_SIZE"))?;
+        if length > crate::artifact_stream::MAX_MODEL_BYTES { return Err(err!(E2BIG, "DEVTUF_TARGET_SIZE")); }
+        bh.update(&buffer[..n]);
+        sh.update(&buffer[..n]);
+    }
+    input.seek(SeekFrom::Start(0)).map_err(|e| err!(EIO, "DEVTUF_READ", "{e}"))?;
+    let hashes = BTreeMap::from([
+        ("blake3".into(), blake3::Hasher::finalize(&bh).to_hex().to_string()),
+        ("sha256".into(), hex::encode(sh.finalize())),
+    ]);
+    Ok((length, hashes))
 }

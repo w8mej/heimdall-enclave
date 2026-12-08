@@ -36,7 +36,9 @@ impl Fixture {
     fn refresh(&self, version: u64, expiries: [&str;3], custom: Option<serde_json::Value>, body: &[u8]) {
         let cfg = EnclaveHostConfig { profile_floor:Profile::L3, ifc_grant_public_key:"01".repeat(32),
             ohttp_key_config:None, calibration_corpus_digest:"02".repeat(32), vk_digest:"03".repeat(32),
-            depot_lock_digest:"04".repeat(32), fido_mds_allowlist_digest:"05".repeat(32), codesign_pins:None };
+            mcp_lock_digest:"04".repeat(32), fido_mds_allowlist_digest:"05".repeat(32), codesign_pins:None,
+        l2_namespace_access: Default::default(),
+     };
         let cfg = serde_json::to_vec(&cfg).unwrap();
         std::fs::write(self.root.join("store").join(HOST_CONFIG_TARGET),&cfg).unwrap();
         let mut files = BTreeMap::from([(HOST_CONFIG_TARGET.into(),target_file(&cfg,None))]);

@@ -30,7 +30,9 @@
     ".cargo-checksum.json",
     "Cargo.lock"
   ],
-  "modified_files": ["src/lib.rs"],
+  "modified_files": [
+    "src/lib.rs"
+  ],
   "added_files": [
     "LICENSE-MIT",
     "LICENSE-APACHE",

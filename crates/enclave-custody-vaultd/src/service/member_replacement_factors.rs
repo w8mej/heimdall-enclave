@@ -186,7 +186,7 @@ fn factor_intent(
         profile: r.current.pending.profile,
         data_class: Some(enclave_core::label::Conf::C4),
         spiffe_id: DaemonId::CustodyVault.spiffe_id(),
-        tool_name: "depot://custody/replace_member_inactive".into(),
+        tool_name: "mcp://custody/replace_member_inactive".into(),
         target_namespace: Some("custody.membership".into()),
         human_summary_trusted: Some(format!(
             "Authorize exact {} credential for inactive member replacement",

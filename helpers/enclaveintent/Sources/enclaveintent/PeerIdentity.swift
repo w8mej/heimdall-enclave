@@ -36,13 +36,13 @@ enum PeerIdentity {
         #endif
     }
 
-    static func socketDirectoryIsProtected(_ path: String) -> Bool {
+    static func socketDirectoryIsProtected(_ path: String, socketName: String = "intent.sock") -> Bool {
         #if depot_DEV_SAME_UID
         // Development fleet: the socket lives in the fleet's private socket
         // directory, owned by this user, mode 0700, never a symlink.
         let directory = (path as NSString).deletingLastPathComponent
         var info = stat()
-        guard path.hasSuffix("/intent.sock"), isCurrentConsole(),
+        guard path.hasSuffix("/" + socketName), isCurrentConsole(),
               lstat(directory, &info) == 0 else { return false }
         return info.st_mode & S_IFMT == S_IFDIR && info.st_uid == getuid() && info.st_mode & 0o077 == 0
         #else
@@ -52,7 +52,7 @@ enum PeerIdentity {
         }
         let parent = "/var/run/enclave/intent"
         let child = parent + "/\(getuid())"
-        guard path == child + "/intent.sock", isCurrentConsole() else { return false }
+        guard path == child + "/" + socketName, isCurrentConsole() else { return false }
         var parentStat = stat()
         var childStat = stat()
         guard lstat(parent, &parentStat) == 0, lstat(child, &childStat) == 0 else { return false }

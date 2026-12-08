@@ -1,5 +1,5 @@
 //! Daemon entry point (UID 701 `_llmagent`): argument handling, peer wiring and the
-//! service loop, shared by the dedicated binary and `depot-enclave __daemon`.
+//! service loop, shared by the dedicated binary and `mcp-enclave __daemon`.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -118,7 +118,7 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
     if !args.dev_same_uid && args.state_dir.is_none() {
         enclave_core::fail!(EACCES, "RUNNER_STATE_DIR_REQUIRED");
     }
-    enclave_core::host_config::require_profile_floor(
+    enclave_core::host_config::require_profile_floor_at_start(
         &args.socket_dir, args.profile, args.dev_same_uid,
     )?;
     // Crash-dump lock-down before any model descriptor is accepted.
@@ -157,17 +157,24 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
             lock: Mutex::new(()),
         }),
     )?;
-    // GAP-16: power / sleep / lock / yank wipe hook
-    let svc_wipe = std::sync::Arc::downgrade(&svc);
-    enclave_core::power::registry().register("701_model_wipe", move |trigger| {
-        let Some(svc_wipe) = svc_wipe.upgrade() else { return Ok(()); };
-        let op = enclave_core::ipc::PeerCredentials::local(0, 0);
-        let trigger = runner_wipe_trigger(trigger);
-        match svc_wipe.handle(&op, RunnerRequest::Zeroize(trigger))? {
-            RunnerResponse::Wiped(_) => Ok(()),
-            _ => enclave_core::fail!(EIO, "WIPE_RESPONSE_INVALID"),
-        }
-    });
+    // GAP-16: power / sleep / lock / yank wipe hook. The wipe runs within
+    // the 1 ms CPU budget; the journaled Zeroize then records it.
+    let (svc_wipe, svc_record) = (std::sync::Arc::downgrade(&svc), std::sync::Arc::downgrade(&svc));
+    enclave_core::power::registry().register_recorded(
+        "701_model_wipe",
+        move |trigger| match svc_wipe.upgrade() {
+            Some(svc) => svc.wipe_unrecorded(runner_wipe_trigger(trigger)),
+            None => Ok(()),
+        },
+        move |trigger| {
+            let Some(svc) = svc_record.upgrade() else { return Ok(()); };
+            let op = enclave_core::ipc::PeerCredentials::local(0, 0);
+            match svc.handle(&op, RunnerRequest::Zeroize(runner_wipe_trigger(trigger)))? {
+                RunnerResponse::Wiped(_) => Ok(()),
+                _ => enclave_core::fail!(EIO, "WIPE_RESPONSE_INVALID"),
+            }
+        },
+    );
     let _power_mon = enclave_core::power::start_for_profile(
         args.profile, enclave_core::power::darwin::PowerMonitor::start,
     )?;
@@ -177,6 +184,9 @@ pub fn run(args: DaemonArgs) -> EnclaveResult<()> {
         DaemonId::ModelRunner,
         &args,
         move |p, r| {
+            // A supervisor wipe acknowledges once erased; its audit line is
+            // synced right after the reply (owner decision 2026-12-02).
+            if matches!(&r, RunnerRequest::Zeroize(_)) { enclave_core::audit::defer_sync_until_reply(); }
             // Safety cleanup remains available even when trust/config expires.
             if !matches!(&r, RunnerRequest::Zeroize(_) | RunnerRequest::SsmExit { .. } | RunnerRequest::SsmExitOwned { .. }) {
                 enclave_core::host_config::require_profile_floor(

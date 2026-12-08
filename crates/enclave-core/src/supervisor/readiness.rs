@@ -1109,7 +1109,7 @@ impl IpcShutdown {
     fn unwind(&self) {self.unknown();self.joined_unwind.store(true,Ordering::SeqCst);}
     fn collision(&self) {
         self.unknown();
-        let _=self.retention_collisions.try_update(Ordering::SeqCst,Ordering::SeqCst,|v|Some(v.saturating_add(1)));
+        let _=self.retention_collisions.fetch_update(Ordering::SeqCst,Ordering::SeqCst,|v|Some(v.saturating_add(1)));
     }
 }
 
@@ -1152,7 +1152,7 @@ impl Drop for PeerWorkers<'_> {
         if !resources.workers.is_empty() {resources.shutdown.unknown();}
         if resources.shutdown.cleanup_unknown.load(Ordering::SeqCst) {
             let count=resources.workers.len() as u64;
-            let _=resources.shutdown.retained_peer_workers.try_update(
+            let _=resources.shutdown.retained_peer_workers.fetch_update(
                 Ordering::SeqCst,Ordering::SeqCst,|v|Some(v.saturating_add(count)));
             if let Err(resources)=self.retained.set(resources) {
                 // An unexpected second retirement cannot discard either exact

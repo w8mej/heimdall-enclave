@@ -6,7 +6,7 @@
 	<string>com.enterprise.enclave.supervisor</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/opt/enterprise/enclave/bin/depot-enclave</string>
+		<string>/opt/enterprise/enclave/bin/mcp-enclave</string>
 		<string>--profile</string>
 		<string>L2</string>
 		<string>supervise</string>

@@ -274,8 +274,8 @@ fn bounded_frame(stream:&mut UnixStream)->EnclaveResult<Vec<u8>>{
     bounded_frame_before(stream,Instant::now()+Duration::from_secs(5))
 }
 fn bounded_frame_before(stream:&mut UnixStream,deadline:Instant)->EnclaveResult<Vec<u8>>{
-    fn exact(stream:&mut UnixStream,mut out:&mut [u8],deadline:Instant)->EnclaveResult<()>{while !out.is_empty(){let left=deadline.saturating_duration_since(Instant::now());if left.is_zero(){fail!(ETIMEDOUT,"BROKER_FRAME_DEADLINE");}stream.set_read_timeout(Some(left)).map_err(|_|err!(EIO,"BROKER_TIMEOUT"))?;let n=stream.read(out).map_err(|_|err!(EIO,"BROKER_FRAME"))?;if n==0{fail!(EIO,"BROKER_FRAME");}out=&mut out[n..];}Ok(())}
-    let mut header=[0;4];exact(stream,&mut header,deadline)?;let n=u32::from_be_bytes(header) as usize;if n==0||n>FRAME{fail!(E2BIG,"BROKER_FRAME");}let mut bytes=vec![0;n];exact(stream,&mut bytes,deadline)?;stream.set_read_timeout(Some(deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))).map_err(|_|err!(EIO,"BROKER_TIMEOUT"))?;Ok(bytes)
+    fn exact(stream:&mut UnixStream,mut out:&mut [u8],deadline:Instant)->EnclaveResult<()>{while !out.is_empty(){let left=deadline.saturating_duration_since(Instant::now());if left.is_zero(){fail!(ETIMEDOUT,"BROKER_FRAME_DEADLINE");}read_deadline(stream,left)?;let n=stream.read(out).map_err(|_|err!(EIO,"BROKER_FRAME"))?;if n==0{fail!(EIO,"BROKER_FRAME");}out=&mut out[n..];}Ok(())}
+    let mut header=[0;4];exact(stream,&mut header,deadline)?;let n=u32::from_be_bytes(header) as usize;if n==0||n>FRAME{fail!(E2BIG,"BROKER_FRAME");}let mut bytes=vec![0;n];exact(stream,&mut bytes,deadline)?;read_deadline(stream,deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))?;Ok(bytes)
 }
 // The root administrative grammar is disjoint from the unchanged CAS grammar.
 // None of these private wire values is an installer/inactivity capability.
@@ -324,11 +324,28 @@ fn recheck_admin(binding:&AdminBinding)->EnclaveResult<()> {
     let checked=enclave_core::deployment::selected().ok_or_else(||err!(EACCES,"BROKER_ADMIN_SELECTED_REQUIRED"))?;
     if current_admin(checked)?.binding!=*binding {fail!(ESTALE,"BROKER_ADMIN_CONTEXT_CHANGED");}Ok(())
 }
+/// Bound the next read. macOS refuses SO_RCVTIMEO (EINVAL) once the peer has
+/// closed, which is how every complete reply ends (the server replies, then
+/// closes). Reads then cannot block: they return the buffered bytes, then
+/// EOF. So that one refusal needs no timeout; every other error fails.
+fn read_deadline(stream:&UnixStream,left:Duration)->EnclaveResult<()> {
+    match stream.set_read_timeout(Some(left)) {
+        Ok(())=>Ok(()),
+        Err(e) if e.raw_os_error()==Some(libc::EINVAL)=>Ok(()),
+        Err(e)=>Err(err!(EIO,"BROKER_TIMEOUT","{e}")),
+    }
+}
 fn admin_io(stream:&UnixStream,until:Instant)->EnclaveResult<()> {
     let remaining=until.saturating_duration_since(Instant::now());
     if remaining.is_zero() {fail!(ETIMEDOUT,"BROKER_ADMIN_DEADLINE");}
-    stream.set_read_timeout(Some(remaining)).map_err(|_|err!(EIO,"BROKER_TIMEOUT"))?;
-    stream.set_write_timeout(Some(remaining)).map_err(|_|err!(EIO,"BROKER_TIMEOUT"))?;Ok(())
+    read_deadline(stream,remaining)?;
+    // Same macOS refusal after the peer closed: a write then fails at once
+    // (EPIPE) and cannot block, so no timeout is needed.
+    match stream.set_write_timeout(Some(remaining)) {
+        Ok(())=>Ok(()),
+        Err(e) if e.raw_os_error()==Some(libc::EINVAL)=>Ok(()),
+        Err(e)=>Err(err!(EIO,"BROKER_TIMEOUT","{e}")),
+    }
 }
 fn admin_eof(stream:&mut UnixStream,until:Instant)->EnclaveResult<()> {
     loop {admin_io(stream,until)?;let mut byte=[0];match stream.read(&mut byte) {
@@ -364,7 +381,7 @@ fn connection_for_role(mut stream:UnixStream,broker:&mut Broker,
     auth:impl FnOnce(&UnixStream)->EnclaveResult<PeerRole>,
     check_admin:impl Fn(&AdminBinding)->EnclaveResult<()>)->EnclaveResult<()>{
     let _operation=Operation::acquire(broker.operation.try_clone().map_err(|_|err!(EIO,"BROKER_OPERATION_LOCK"))?)?;
-    stream.set_read_timeout(Some(Duration::from_secs(5))).map_err(|_|err!(EIO,"BROKER_TIMEOUT"))?;stream.set_write_timeout(Some(Duration::from_secs(5))).map_err(|_|err!(EIO,"BROKER_TIMEOUT"))?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).map_err(|e|err!(EIO,"BROKER_TIMEOUT","{e}"))?;stream.set_write_timeout(Some(Duration::from_secs(5))).map_err(|e|err!(EIO,"BROKER_TIMEOUT","{e}"))?;
     let role=auth(&stream)?; // kernel UID and pinned code checked BEFORE frame or FDs
     if let PeerRole::Maintenance(binding)=role {return administrative_connection(stream,broker,binding,check_admin);}
     let bytes=bounded_frame(&mut stream)?;let mut cursor=std::io::Cursor::new(&bytes);let request:Request=ciborium::from_reader(&mut cursor).map_err(|_|err!(EINVAL,"BROKER_REQUEST"))?;if cursor.position() as usize!=bytes.len(){fail!(EINVAL,"BROKER_REQUEST_TRAILING");}
@@ -429,7 +446,7 @@ fn confinement(configs:&[SealedConfig])->EnclaveResult<String>{
 (allow file-read* file-write* (subpath "/private/var/db/enclave/apfs-broker") (subpath "/private/var/run/enclave/apfs-broker"))
 (allow network-bind network-inbound (local unix-socket (literal "/private/var/run/enclave/apfs-broker/broker.sock")))
 (allow network-outbound (remote unix-socket (literal "/private/var/run/enclave/supervisor/held-v1.sock")))
-(allow file-read* (literal "/opt/enterprise/enclave/bin/depot-enclave"))
+(allow file-read* (literal "/opt/enterprise/enclave/bin/mcp-enclave"))
 "#);
     // Directory-only reads support the held-FD authority walker; these grant no
     // ability to read arbitrary child files or mutate their parent directories.
@@ -448,7 +465,7 @@ fn confinement_for(paths:&Paths,configs:&[SealedConfig])->EnclaveResult<String> 
     let literal=|path:&Path|->EnclaveResult<String>{Ok(normalized(path)?.into_os_string().into_string().map_err(|_|err!(EINVAL,"BROKER_SANDBOX_PATH"))?)};
     let mut reads=std::collections::BTreeSet::new();
     for path in &target.public_inputs {reads.insert(literal(path)?);}
-    for name in ["enclave-swarm-syncd",BINARY,"depot-enclave"] {reads.insert(literal(&target.binary_dir.join(name))?);}
+    for name in ["enclave-swarm-syncd",BINARY,"mcp-enclave"] {reads.insert(literal(&target.binary_dir.join(name))?);}
     let base=literal(&paths.base)?;let socket=literal(&target.socket)?;
     let socket_parent=literal(target.socket.parent().ok_or_else(||err!(EINVAL,"BROKER_SANDBOX_PATH"))?)?;
     let held=literal(&target.supervisor.with_file_name("held-v1.sock"))?;
@@ -699,7 +716,7 @@ mod tests {
         let target=deployment_target("target-a");let paths=Paths::for_target(&target,&target.layout.support_root.join("target.json")).unwrap();
         let config=SealedConfig{volume_device:"/dev/disk99s1".into(),source_mount:target.layout.cas_store_root.join("volume"),mount_root:paths.base.join("mounts")};
         let text=confinement_for(&paths,&[config.clone()]).unwrap();
-        let executables=[target.layout.binary_dir.join(BINARY),target.layout.binary_dir.join("enclave-swarm-syncd"),target.layout.binary_dir.join("depot-enclave")];
+        let executables=[target.layout.binary_dir.join(BINARY),target.layout.binary_dir.join("enclave-swarm-syncd"),target.layout.binary_dir.join("mcp-enclave")];
         for path in paths.target.as_ref().unwrap().public_inputs.iter().chain(executables.iter()) {
             assert!(text.contains(&format!("(literal \"{}\")",path.display())));
         }
@@ -745,7 +762,7 @@ mod tests {
             for path in [&root,&paths.base,&paths.state(),&paths.base.join("tuf"),&paths.repo(),&root.join("source"),&root.join("mounts")] {std::fs::create_dir(path).unwrap();std::fs::set_permissions(path,std::fs::Permissions::from_mode(0o700)).unwrap();}
             let repo=RepoBuilder::new(3,2);std::fs::write(&paths.pin,repo.root(EXP).unwrap()).unwrap();std::fs::set_permissions(&paths.pin,std::fs::Permissions::from_mode(0o600)).unwrap();
             let config=SealedConfig{volume_device:"/dev/disk99s1".into(),source_mount:root.join("source"),mount_root:root.join("mounts")};
-            let host=enclave_core::host_config::EnclaveHostConfig{profile_floor:enclave_core::profile::Profile::L3,ifc_grant_public_key:"ab".repeat(32),ohttp_key_config:None,calibration_corpus_digest:"ab".repeat(32),vk_digest:"ab".repeat(32),depot_lock_digest:"ab".repeat(32),fido_mds_allowlist_digest:"ab".repeat(32),codesign_pins:None};
+            let host=enclave_core::host_config::EnclaveHostConfig{profile_floor:enclave_core::profile::Profile::L3,ifc_grant_public_key:"ab".repeat(32),ohttp_key_config:None,calibration_corpus_digest:"ab".repeat(32),vk_digest:"ab".repeat(32),mcp_lock_digest:"ab".repeat(32),fido_mds_allowlist_digest:"ab".repeat(32),codesign_pins:None,l2_namespace_access:Default::default()};
             let host=serde_json::to_vec(&host).unwrap();
             let certificate=rcgen::generate_simple_self_signed(vec!["relay.test".into()]).unwrap();
             let gateway=ohttp_rfc::KeyConfig::derive(7,ohttp_rfc::hpke::Kem::X25519Sha256,vec![ohttp_rfc::SymmetricSuite::new(ohttp_rfc::hpke::Kdf::HkdfSha256,ohttp_rfc::hpke::Aead::ChaCha20Poly1305)],&[7;32]).unwrap();

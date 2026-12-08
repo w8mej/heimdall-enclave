@@ -1,7 +1,7 @@
 //! Public configuration and routing checks only. No native APIs, IPC, service
 //! startup, sealed state, hardware or issuer production authority is exercised.
 use enclave_core::{daemon::DaemonId, deployment::*, Profile, runtime::DaemonArgs};
-use depot_enclave::launchd::{self, Layout};
+use mcp_enclave::launchd::{self, Layout};
 use std::path::{Path, PathBuf};
 
 fn descriptor(id: &str, role: DeploymentRole, profile: Profile) -> DeploymentTarget {
@@ -192,10 +192,10 @@ mod protected {
         select(ca.clone()).unwrap();
         let la = Layout::for_target(ca.clone()).unwrap(); let lb = Layout::for_target(cb.clone()).unwrap();
         check_render(&la,&b,true); check_render(&lb,&a,false);
-        let env = depot_enclave::ctl::Env::production_for_target(&ca).unwrap();
+        let env = mcp_enclave::ctl::Env::production_for_target(&ca).unwrap();
         assert_eq!(env.uid_of(DaemonId::CustodyVault),703); assert!(!env.dev);
         assert_eq!(env.socket_dir,a.layout.socket_root); assert_eq!(env.state_dir,a.layout.state_root);
-        assert!(depot_enclave::ctl::Env::production_for_target(&cb).is_err());
+        assert!(mcp_enclave::ctl::Env::production_for_target(&cb).is_err());
         assert!(select(cb).is_err()); assert_eq!(selected_pin_file(),a.codesign_pins_file);
         let foreign = DaemonArgs::parse(std::iter::once("daemon".into()).chain(launchd::daemon_args(DaemonId::CustodyVault,&lb))).unwrap();
         assert!(foreign.bind_deployment_context().is_err());

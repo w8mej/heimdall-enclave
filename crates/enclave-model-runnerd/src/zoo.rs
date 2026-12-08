@@ -1,7 +1,7 @@
 //! `enclave-pack` reference model zoo: deterministic, tiny checkpoints for
 //! every `ExecutionClass`, laid out in the `enclave_adapter.*` namespace with
 //! the structural signatures the topology verifier expects. Used by the CLI
-//! (`depot-enclave model admit --class`) in development mode and by tests.
+//! (`mcp-enclave model admit --class`) in development mode and by tests.
 
 use std::sync::OnceLock;
 

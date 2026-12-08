@@ -70,7 +70,7 @@ pub struct PlanExecutionContext<'a> {
     pub profile: Profile,
     /// Capability heap: the only source of `Ref` values and their labels.
     pub heap: &'a CapabilityHeap,
-    /// Tool registry / depot lock.
+    /// Tool registry / MCP lock.
     pub registry: &'a ToolRegistry,
     /// Active Cedar engine.
     pub cedar: &'a CedarEngine,

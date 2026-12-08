@@ -18,7 +18,7 @@ pub mod bao;
 pub mod cas;
 pub mod cas_uri;
 pub mod config;
-/// Daemon entry point (shared by the binary and `depot-enclave __daemon`).
+/// Daemon entry point (shared by the binary and `mcp-enclave __daemon`).
 pub mod entry;
 pub mod fastcdc;
 pub mod fuse;

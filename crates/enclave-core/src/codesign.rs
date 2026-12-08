@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 
 use crate::daemon::DaemonId;
 
-/// Signing identifier of the operator CLI (`depot-enclave`), the only process
+/// Signing identifier of the operator CLI (`mcp-enclave`), the only process
 /// admitted as `uid 0`.
 pub const CTL_IDENTIFIER: &str = "com.enterprise.enclave.ctl";
 
@@ -304,7 +304,7 @@ impl CodeRequirement {
 }
 
 #[cfg(target_os = "macos")]
-pub use darwin::verify_peer;
+pub use darwin::{verify_peer, verify_process};
 
 /// Non-macOS: no code identity is available.
 #[cfg(not(target_os = "macos"))]
@@ -312,6 +312,12 @@ pub fn verify_peer(
     _audit_token: &[u32; 8],
     _req: &CodeRequirement,
 ) -> crate::error::EnclaveResult<CodeIdentity> {
+    crate::fail!(EACCES, "CODE_IDENTITY_UNAVAILABLE")
+}
+
+/// Non-macOS: no code identity is available.
+#[cfg(not(target_os = "macos"))]
+pub fn verify_process(_pid: i32, _req: &CodeRequirement) -> crate::error::EnclaveResult<CodeIdentity> {
     crate::fail!(EACCES, "CODE_IDENTITY_UNAVAILABLE")
 }
 
@@ -354,6 +360,7 @@ mod darwin {
         static kCFTypeDictionaryValueCallBacks: CFDictionaryCallBacks;
         fn CFDataCreate(alloc: CFAllocatorRef, bytes: *const u8, len: CFIndex) -> CFDataRef;
         fn CFDataGetLength(d: CFDataRef) -> CFIndex;
+        fn CFNumberCreate(alloc: CFAllocatorRef, kind: CFIndex, value: *const c_void) -> CFTypeRef;
         fn CFDataGetBytePtr(d: CFDataRef) -> *const u8;
         fn CFDictionaryCreate(
             alloc: CFAllocatorRef,
@@ -382,6 +389,7 @@ mod darwin {
     #[link(name = "Security", kind = "framework")]
     extern "C" {
         static kSecGuestAttributeAudit: CFStringRef;
+        static kSecGuestAttributePid: CFStringRef;
         static kSecCodeInfoIdentifier: CFStringRef;
         static kSecCodeInfoTeamIdentifier: CFStringRef;
         static kSecCodeInfoUnique: CFStringRef;
@@ -477,17 +485,33 @@ mod darwin {
         audit_token: &[u32; 8],
         req: &CodeRequirement,
     ) -> EnclaveResult<CodeIdentity> {
+        let tok: Vec<u8> = audit_token.iter().flat_map(|w| w.to_ne_bytes()).collect();
+        // SAFETY: the bytes are live for the call; the result is owned by `Cf`.
+        let data = Cf(unsafe { CFDataCreate(std::ptr::null(), tok.as_ptr(), tok.len() as CFIndex) });
+        // SAFETY: a static Security.framework key.
+        verify_guest(unsafe { kSecGuestAttributeAudit }, data, req)
+    }
+
+    /// Resolve a running process by PID, check it against `req`, and return
+    /// its verified identity. Only for a process whose PID cannot be reused
+    /// during the call, such as the caller's own unreaped child.
+    pub fn verify_process(pid: i32, req: &CodeRequirement) -> EnclaveResult<CodeIdentity> {
+        const K_CF_NUMBER_SINT32_TYPE: CFIndex = 3;
+        // SAFETY: `pid` is live for the call; the result is owned by `Cf`.
+        let number = Cf(unsafe {
+            CFNumberCreate(std::ptr::null(), K_CF_NUMBER_SINT32_TYPE, (&pid as *const i32).cast())
+        });
+        // SAFETY: a static Security.framework key.
+        verify_guest(unsafe { kSecGuestAttributePid }, number, req)
+    }
+
+    fn verify_guest(key: CFStringRef, value: Cf, req: &CodeRequirement) -> EnclaveResult<CodeIdentity> {
         // SAFETY: every CF object created here is wrapped in `Cf` and released;
         // pointers passed to Security.framework are live for the call.
         unsafe {
-            let tok: Vec<u8> = audit_token.iter().flat_map(|w| w.to_ne_bytes()).collect();
-            let data = Cf(CFDataCreate(
-                std::ptr::null(),
-                tok.as_ptr(),
-                tok.len() as CFIndex,
-            ));
-            let keys = [kSecGuestAttributeAudit];
-            let vals = [data.0];
+            if value.0.is_null() { fail!(EIO, "PEER_CODE_UNRESOLVED", "attribute"); }
+            let keys = [key];
+            let vals = [value.0];
             let attrs = Cf(CFDictionaryCreate(
                 std::ptr::null(),
                 keys.as_ptr(),
@@ -565,6 +589,26 @@ mod darwin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A spawned, still unreaped child: `verify_process` resolves it by PID
+    /// and holds it to the exact cdhash pin.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_running_child_is_verified_against_its_cdhash_pin() {
+        let out = std::process::Command::new("/usr/bin/codesign").args(["-dvvv", "/bin/sleep"]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).into_owned();
+        let field = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)).unwrap().trim().to_owned();
+        let (identifier, cdhash) = (field("Identifier="), field("CDHash="));
+        let mut child = std::process::Command::new("/bin/sleep").arg("5").spawn().unwrap();
+        let pid = child.id() as i32;
+        let pinned = |hash: &str| CodeRequirement { identifier: identifier.clone(), team_id: String::new(), cdhash_allowlist: vec![hash.into()] };
+        let id = verify_process(pid, &pinned(&cdhash)).unwrap();
+        assert_eq!((id.identifier.as_str(), id.cdhash.as_str()), (identifier.as_str(), cdhash.as_str()));
+        let error = verify_process(pid, &pinned(&"00".repeat(20))).unwrap_err();
+        assert!(error.is("PEER_CODESIGN_REJECTED"), "{error:?}");
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
 
     const TEAM: &str = "ABC123XYZ0";
 

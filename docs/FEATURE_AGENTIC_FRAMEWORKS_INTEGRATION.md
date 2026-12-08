@@ -12,7 +12,6 @@
 ## 1. Executive Summary & Problem Definition
 
 ### 1.1 The Emerging Agentic Landscape
-
 Autonomous agent architectures are shifting from simple prompt-response wrappers to persistent, tool-using, multi-turn systems. Three prominent paradigms have emerged as ecosystem leaders:
 
 1. **OpenClaw:** A gateway-first autonomous assistant harness designed to connect LLMs directly to consumer messaging channels (WhatsApp, Signal, Telegram, Discord, iMessage). It handles personal workflows, scheduling, local file operations, and external automations.
@@ -20,9 +19,7 @@ Autonomous agent architectures are shifting from simple prompt-response wrappers
 3. **NVIDIA Agentic Ecosystem (NemoClaw & NeMo Agent Toolkit / NeMo Guardrails):** An enterprise-grade governance and sandboxing layer providing programmable guardrails (Colang), topic boundaries, and execution containment for multi-agent swarms.
 
 ### 1.2 The Security & Production Deficit
-
 Running these frameworks natively on macOS developer machines exposes critical enterprise risks:
-
 * **Ambient Shell & Socket Access:** OpenClaw skills and Hermes-generated scripts often execute directly in user space with full ambient authority (`uid 501`).
 * **Prompt Injection & Data Exfiltration:** Tainted inputs from public chat channels (WhatsApp/Discord) can hijack tool execution and leak sensitive files over outbound network sockets.
 * **Skill Supply-Chain Poisoning:** Self-authored or community skills lack cryptographic provenance and static analysis guarantees.
@@ -76,19 +73,16 @@ depot acts as the **secure execution substrate and hardware governance anchor** 
 ## 3. Targeted Feature Set by Framework
 
 ### 3.1 Feature A: OpenClaw Messaging & Egress Isolation
-
 * **Channel Ingress Sanitization:** Inbound chat payloads (WhatsApp, Signal, Telegram) enter via an isolated adapter socket. The text is tagged as `UntrustedInput` in the **Context DAG** (`context_dag.rs`).
 * **Pre-Egress DLP Redaction:** Outgoing agent replies destined for chat networks pass through UID 703's synchronous `UdsEgressGate`. PII is scrubbed and substituted with format-preserving surrogates (`SYNTH-*`).
 * **Tool Containment:** OpenClaw plugins are mapped to Wasmtime sandboxed tools with strictly declared file-descriptor capabilities.
 
 ### 3.2 Feature B: Hermes Agent Dynamic Skill & Memory Governance
-
 * **Sandboxed Skill Execution:** Hermes dynamic skill scripts (generated Python/WASM) execute inside zero-JIT isolated sandboxes without raw socket access or shell escapes.
 * **Persistent Memory Taint Guard:** Memories saved across sessions are checked against the Context DAG to prevent recursive prompt-injection poisoning.
 * **Biometric Step-Up for Self-Modification:** When Hermes attempts to register a permanent new skill or execute high-impact local modifications, UID 703 enforces an `A2` or `A3` Touch ID ceremony.
 
 ### 3.3 Feature C: NVIDIA NeMo / NemoClaw Enterprise Guardrail Substrate
-
 * **Conjunctive Policy Binding:** NeMo Guardrail Colang flows are mapped directly to Cedar policies enforced by UID 704 (`pdp.rs`), ensuring sub-millisecond evaluation ($p99 \le 45\ \mu\text{s}$).
 * **Hardware-Secured Inference:** Model queries route to UID 701 (`enclave-model-runnerd`), ensuring zero VRAM remanence (LeftoverLocals protection) and zero cloud leakage.
 * **ZK Compliance Rollup:** All guardrail violations, interventions, and tool actions are proven via UID 705's Plonky3 STARK circuit for verifiable enterprise auditing.
@@ -99,13 +93,13 @@ depot acts as the **secure execution substrate and hardware governance anchor** 
 
 ### 4.1 Service Level Indicators (SLIs) & Objectives (SLOs)
 
-| Metric                         | SLI Definition                                                                         | Target SLO                       | Error Budget & Alert                              |
-|:-------------------------------|:---------------------------------------------------------------------------------------|:---------------------------------|:--------------------------------------------------|
-| **Adapter Latency Overhead**   | P99 latency delta added by enclave IPC mediation vs direct un-sandboxed execution      | $\le 15.0\text{ ms}$ overhead    | Alert if P99 $> 25\text{ ms}$ over 5-min window   |
-| **Fail-Closed Execution**      | Percentage of unauthenticated or policy-violating tool executions successfully blocked | $100.00\%$ fail-closed           | **Zero tolerance** (SEV-1 page on any bypass)     |
-| **Unattended Task Completion** | Percentage of autonomous background tasks completing without biometric stall           | $\ge 99.5\%$ of valid tasks      | Alert if stall rate $> 1.0\%$ over 1 hour         |
-| **Memory Footprint Ceiling**   | Per-agent adapter RSS memory overhead on Apple Silicon unified memory                  | $\le 256\text{ MiB}$ per session | Alert if adapter RSS leaks $> 50\text{ MiB}$/hour |
-| **PII Leakage Containment**    | Residual raw PII bytes leaked across outbound communication channels                   | $0\text{ bytes}$                 | **Zero tolerance** (SEV-1 page immediately)       |
+| Metric | SLI Definition | Target SLO | Error Budget & Alert |
+|:---|:---|:---|:---|
+| **Adapter Latency Overhead** | P99 latency delta added by enclave IPC mediation vs direct un-sandboxed execution | $\le 15.0\text{ ms}$ overhead | Alert if P99 $> 25\text{ ms}$ over 5-min window |
+| **Fail-Closed Execution** | Percentage of unauthenticated or policy-violating tool executions successfully blocked | $100.00\%$ fail-closed | **Zero tolerance** (SEV-1 page on any bypass) |
+| **Unattended Task Completion** | Percentage of autonomous background tasks completing without biometric stall | $\ge 99.5\%$ of valid tasks | Alert if stall rate $> 1.0\%$ over 1 hour |
+| **Memory Footprint Ceiling** | Per-agent adapter RSS memory overhead on Apple Silicon unified memory | $\le 256\text{ MiB}$ per session | Alert if adapter RSS leaks $> 50\text{ MiB}$/hour |
+| **PII Leakage Containment** | Residual raw PII bytes leaked across outbound communication channels | $0\text{ bytes}$ | **Zero tolerance** (SEV-1 page immediately) |
 
 ### 4.2 Failure Modes & Effects Analysis (FMEA)
 
@@ -124,39 +118,30 @@ depot acts as the **secure execution substrate and hardware governance anchor** 
 ## 5. SRE Operational Runbooks
 
 ### RB-220: Autonomous Agent Taint Alert & Context DAG Quarantine
-
 * **Severity:** SEV-2
 * **Trigger:** Context DAG detects tainted input propagation attempting to influence high-privilege tool parameters.
 * **Procedure:**
   1. Inspect the tainted node ancestry:
-
      ```bash
-     depot-enclave dag trace --session-id <session_id> --taint-only
+     mcp-enclave dag trace --session-id <session_id> --taint-only
      ```
-
   2. Suspend the agent session and revoke ephemeral delegation tokens:
-
      ```bash
-     depot-enclave custody revoke-lease --session-id <session_id>
+     mcp-enclave custody revoke-lease --session-id <session_id>
      ```
-
   3. Flush volatile memory buffers in UID 704.
 
 ### RB-221: Dynamic Skill Verification Failure & Rollback
-
 * **Severity:** SEV-3
 * **Trigger:** An agent-authored skill fails sandbox compilation or static safety checks.
 * **Procedure:**
   1. Review quarantine log:
-
      ```bash
-     depot-enclave supervisor logs --grep "SKILL_VERIFICATION_FAILED"
+     mcp-enclave supervisor logs --grep "SKILL_VERIFICATION_FAILED"
      ```
-
   2. Reject the uncommitted skill artifact and revert Hermes workspace to last known good snapshot:
-
      ```bash
-     depot-enclave storage rollback --workspace-id <workspace_id>
+     mcp-enclave storage rollback --workspace-id <workspace_id>
      ```
 
 ---
@@ -174,6 +159,7 @@ is quorum. Scoped delegation is specified by FS-703 §11.2 and FS-704 §11.3.
 Framework integrations remain proposed; an application guardrail cannot bypass
 service policy/hardware requirements. The implementation handoff
 separates design, implementation, model proof, native and installed evidence.
+
 
 ## 2026-11-15 artifact argument validation cleanup evidence
 

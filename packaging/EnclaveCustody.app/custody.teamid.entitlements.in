@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  UID 703 entitlements for a Team-ID build (FS-703 §4.1, ADR-010).
+  packaging/macos/build.sh substitutes @TEAM_ID@ and embeds the provisioning
+  profile given in depot_PROVISIONING_PROFILE; these restricted entitlements
+  are what lift errSecMissingEntitlement (-34018) for Data Protection
+  Keychain SEP keys. Ad-hoc builds use launchd/enclave-daemon.entitlements
+  and SEP-wrapped key blobs instead (see darwin_sep.rs).
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.application-identifier</key>
+	<string>@TEAM_ID@.com.enterprise.enclave.custody</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>@TEAM_ID@</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>@TEAM_ID@.com.enterprise.enclave.custody</string>
+	</array>
+	<key>com.apple.security.cs.allow-jit</key>
+	<false/>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<false/>
+	<key>com.apple.security.cs.allow-dyld-environment-variables</key>
+	<false/>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<false/>
+	<key>com.apple.security.cs.disable-executable-page-protection</key>
+	<false/>
+	<key>com.apple.security.cs.debugger</key>
+	<false/>
+	<key>com.apple.security.get-task-allow</key>
+	<false/>
+</dict>
+</plist>

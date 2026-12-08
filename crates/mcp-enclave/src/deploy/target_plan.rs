@@ -9,14 +9,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 const MAX_INVENTORY: usize = 1024 * 1024;
-const BINARIES: &[&str] = &["depot-enclave", "enclave-model-runnerd", "enclave-swarm-syncd",
+const BINARIES: &[&str] = &["mcp-enclave", "enclave-model-runnerd", "enclave-swarm-syncd",
     "enclave-apfs-broker", "enclave-agent-runtime", "enclave-zk-auditor", "enclave-cdp-browser",
     "enclave-client-gateway", "enclave-intent"];
 const JOBS: &[&str] = &["adapter", "cas", "custody", "ifc", "zk", "supervisor", "intent",
     "oidc-broker", "hydrate", "browser", "gateway", "apfs-broker"];
 const SANDBOXES: &[&str] = &["adapter", "cas", "custody", "ifc", "zk", "browser", "gateway"];
 const PUBLIC_TUF: &[&str] = &["root.json", "timestamp.json", "snapshot.json", "targets.json",
-    "enclave-host-config.json", "enclave-policy.cedar.v1.json", "vk_manifest.json", "enclave-distribution-v1.json"];
+    "enclave-host-config.json", "enclave-policy.cedar.v1.json", "vk_manifest.json", "enclave-distribution-v1.json",
+    enclave_core::host_config::CALIBRATION_CORPUS_TARGET, enclave_zk_auditor::receiver_trust::TRUST_TARGET];
 // Candidate transport only. These runtime inputs need independent CAS/issuer
 // authentication and never receive a public-payload destination here.
 const CUSTODY_TUF: &[&str] = &[enclave_core::custody_metadata::FIDO_MDS_TARGET,
@@ -284,7 +285,7 @@ pub fn describe(target: &DeploymentTarget, descriptor_sha256: &str, raw: &[u8]) 
                     else {"packaging_input_only_never_execute_legacy_installer_for_selected_target"}});
         }
     }
-    if roots > 32 || !seen.contains("codesign-pins.json") || !seen.contains("bin/depot-enclave") {
+    if roots > 32 || !seen.contains("codesign-pins.json") || !seen.contains("bin/mcp-enclave") {
         fail!(EINVAL,"DEPLOYMENT_INVENTORY_REQUIRED");
     }
     let missing_required_files = required(target).difference(&inventory.files.iter().map(|f|f.path.clone()).collect())

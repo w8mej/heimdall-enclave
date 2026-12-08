@@ -2,7 +2,7 @@
 //! root deploy verbs run them in (DEFECT-F-90).
 //!
 //! `install`, `purge` and `verify` used to run `packaging/macos/*.sh`
-//! resolved relative to the caller's working directory, so `sudo depot-enclave
+//! resolved relative to the caller's working directory, so `sudo mcp-enclave
 //! deploy …` from a user-owned checkout executed that user's file as root.
 //! The scripts are now compiled into the (root-owned, code-signed) binary and
 //! run with `/bin/sh -c <embedded body>` from `/`, with a scrubbed
@@ -43,9 +43,9 @@ impl Script {
     /// `$0` the script sees (names the embedded origin in its messages).
     pub const fn argv0(self) -> &'static str {
         match self {
-            Script::Install => "depot-enclave(embedded)/install.sh",
-            Script::Uninstall => "depot-enclave(embedded)/uninstall.sh",
-            Script::VerifyInstall => "depot-enclave(embedded)/verify-install.sh",
+            Script::Install => "mcp-enclave(embedded)/install.sh",
+            Script::Uninstall => "mcp-enclave(embedded)/uninstall.sh",
+            Script::VerifyInstall => "mcp-enclave(embedded)/verify-install.sh",
         }
     }
 }

@@ -322,6 +322,12 @@ public final class IntentSheet: NSWindowController {
         finish(with: .cancelled)
     }
 
+    /// A screen lock ends the prompt with its own outcome, so custody can
+    /// tell the operator to unlock instead of reporting a cancel or timeout.
+    func cancelForScreenLock() {
+        finish(with: .screenLocked)
+    }
+
     private func finish(with outcome: BiometricOutcome) {
         activeContext?.invalidate()
         activeContext = nil

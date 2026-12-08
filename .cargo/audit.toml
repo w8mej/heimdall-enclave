@@ -1,0 +1,13 @@
+# cargo-audit configuration
+# https://github.com/rustsec/rustsec/tree/main/cargo-audit
+
+[advisories]
+ignore = [
+    # Multiple timing variability issues in crypto-bigint 0.5.5
+    # Transitive dependency via biscuit-auth v6.0 -> p256 -> elliptic-curve -> crypto-bigint
+    "RUSTSEC-2026-0387",
+
+    # Unmaintained crates in ecosystem transitive dependencies
+    "RUSTSEC-2024-0436", # paste (transitive dependency)
+    "RUSTSEC-2026-0173", # proc-macro-error2 (transitive dependency via biscuit-quote)
+]

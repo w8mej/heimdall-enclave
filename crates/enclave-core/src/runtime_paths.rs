@@ -51,6 +51,19 @@ fn directory(path: &Path, uid: u32, gid: u32, mode: u32) -> EnclaveResult<()> {
     Ok(())
 }
 
+/// Groups that may hold write on the runtime parent: `wheel` and `daemon`.
+/// Stock macOS ships `/private/var/run` as `root:daemon 0775`, and `daemon`
+/// has no member but root.
+const SYSTEM_PARENT_GIDS: [u32; 2] = [0, 1];
+
+/// A parent only root can repoint: root-owned, never other-writable, and
+/// group-writable only by a root-only system group.
+fn trusted_parent(uid: u32, gid: u32, mode: u32) -> bool {
+    uid == 0
+        && mode & 0o002 == 0
+        && (mode & 0o020 == 0 || SYSTEM_PARENT_GIDS.contains(&gid))
+}
+
 /// Recreate the runtime tree from the production peer identities, never staff write.
 /// Caller must be root and `base` must be directly below a root-owned trusted parent.
 pub fn prepare(base: &Path, console: Option<u32>, with_fido: bool) -> EnclaveResult<()> {
@@ -61,8 +74,9 @@ pub fn prepare(base: &Path, console: Option<u32>, with_fido: bool) -> EnclaveRes
         .parent()
         .ok_or_else(|| err!(EINVAL, "RUNTIME_PARENT"))?;
     let pm = std::fs::metadata(parent).map_err(|e| err!(EIO, "RUNTIME_PARENT", "{e}"))?;
-    if pm.uid() != 0 || pm.mode() & 0o022 != 0 {
-        return Err(err!(EACCES, "RUNTIME_PARENT_UNTRUSTED"));
+    if !trusted_parent(pm.uid(), pm.gid(), pm.mode()) {
+        return Err(err!(EACCES, "RUNTIME_PARENT_UNTRUSTED", "{}: uid {} gid {} mode {:o}",
+            parent.display(), pm.uid(), pm.gid(), pm.mode() & 0o7777));
     }
     directory(base, 0, 0, 0o755)?;
     for d in crate::daemon::DaemonId::ALL {
@@ -96,6 +110,9 @@ pub fn prepare(base: &Path, console: Option<u32>, with_fido: bool) -> EnclaveRes
     // before frames, and only the dedicated service can replace its socket.
     directory(&base.join(crate::daemon::GATEWAY_SOCKET_DIR),
         crate::daemon::GATEWAY_UID, crate::daemon::GATEWAY_GID, 0o755)?;
+    // The screen-lock socket: console clients connect, only root replaces it;
+    // the supervisor checks the intent helper's UID and code before frames.
+    directory(&base.join(crate::supervisor::LOCK_SOCKET_DIR), 0, 0, 0o755)?;
     for helper in ["intent", "oidc"] {
         directory(&base.join(helper), 0, 0, 0o755)?;
         if let Some(uid) = console.filter(|u| *u >= 500 && *u != u32::MAX) {
@@ -145,6 +162,7 @@ mod tests {
         prepare(&base, Some(501), false).unwrap();
         for (suffix, uid, gid, mode) in [
             ("jobs", 702, 8702, 0o700),
+            ("session-lock", 0, 0, 0o755),
             ("intent", 0, 0, 0o755),
             ("intent/501", 501, 8703, 0o2710),
             ("oidc", 0, 0, 0o755),
@@ -157,6 +175,16 @@ mod tests {
         symlink(&parent, base.join("jobs")).unwrap();
         assert!(prepare(&base, Some(502), false).is_err());
         std::fs::remove_dir_all(parent).unwrap();
+    }
+    #[test]
+    fn runtime_parent_accepts_stock_var_run_and_refuses_staff_or_world_write() {
+        assert!(trusted_parent(0, 1, 0o40775), "stock macOS /private/var/run");
+        assert!(trusted_parent(0, 0, 0o40755));
+        assert!(trusted_parent(0, 20, 0o40755), "staff without write");
+        assert!(!trusted_parent(0, 20, 0o40775), "staff-writable");
+        assert!(!trusted_parent(0, 1, 0o40777), "world-writable");
+        assert!(!trusted_parent(0, 0, 0o41777), "sticky world-writable /tmp");
+        assert!(!trusted_parent(501, 0, 0o40755), "user-owned");
     }
     #[test]
     fn portable_directory_modes_and_nofollow() {

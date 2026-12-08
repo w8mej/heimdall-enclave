@@ -91,14 +91,39 @@ struct BrokerConfig {
     expires_unix: i64,
 }
 
+// CoreGraphics session dictionary keys. These are the string VALUES of the
+// SDK macros (CGSession.h), not the macro names: `kCGSessionOnConsoleKey` is
+// CFSTR("kCGSSessionOnConsoleKey"), with a double S, while
+// `kCGSessionLoginDoneKey` keeps a single S. The audit id has no SDK macro.
+const CG_ON_CONSOLE_KEY: &std::ffi::CStr = c"kCGSSessionOnConsoleKey";
+const CG_LOGIN_DONE_KEY: &std::ffi::CStr = c"kCGSessionLoginDoneKey";
+const CG_USER_ID_KEY: &std::ffi::CStr = c"kCGSSessionUserIDKey";
+const CG_AUDIT_ID_KEY: &std::ffi::CStr = c"kCGSSessionAuditIDKey";
+
 /// Query actual logged-in, on-console native UID and audit-session metadata.
 /// No default or caller-provided identity is accepted; unavailable sessions refuse.
+///
+/// A process in the console's GUI session asks CoreGraphics for its own
+/// session. A LaunchDaemon (installed custody, UID 703) has no GUI session,
+/// so CoreGraphics reports none there; it reads the same session table from
+/// the System Configuration dynamic store (`State:/Users/ConsoleUser`,
+/// published by loginwindow through configd) and takes exactly one session
+/// that is on the console with login done. Ambiguity refuses.
 #[cfg(target_os = "macos")]
 pub fn current_console_session() -> Option<(u32, u32)> {
+    console_session(true)
+}
+
+/// [`current_console_session`]; `gui` false skips CoreGraphics and reads the
+/// dynamic store, as a daemon does (tests compare both).
+#[cfg(target_os = "macos")]
+fn console_session(gui: bool) -> Option<(u32, u32)> {
     use std::ffi::{c_char, c_void};
     type Ref = *const c_void;
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" { fn CGSessionCopyCurrentDictionary() -> Ref; }
+    #[link(name = "SystemConfiguration", kind = "framework")]
+    extern "C" { fn SCDynamicStoreCopyValue(store: Ref, key: Ref) -> Ref; }
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
         fn CFRelease(value: Ref);
@@ -109,6 +134,10 @@ pub fn current_console_session() -> Option<(u32, u32)> {
         fn CFNumberGetValue(number: Ref, kind: isize, value: *mut c_void) -> u8;
         fn CFBooleanGetTypeID() -> usize;
         fn CFBooleanGetValue(value: Ref) -> u8;
+        fn CFDictionaryGetTypeID() -> usize;
+        fn CFArrayGetTypeID() -> usize;
+        fn CFArrayGetCount(array: Ref) -> isize;
+        fn CFArrayGetValueAtIndex(array: Ref, index: isize) -> Ref;
     }
     struct Owned(Ref);
     impl Drop for Owned { fn drop(&mut self) { unsafe { CFRelease(self.0) }; } }
@@ -132,14 +161,41 @@ pub fn current_console_session() -> Option<(u32, u32)> {
             CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value) != 0
         })
     }
-    let dictionary = unsafe { CGSessionCopyCurrentDictionary() };
-    if dictionary.is_null() { return None; }
-    let dictionary = Owned(dictionary);
-    if !yes(dictionary.0, c"kCGSessionOnConsoleKey") || !yes(dictionary.0, c"kCGSessionLoginDoneKey") {
-        return None;
+    fn on_console(dictionary: Ref) -> Option<(u32, u32)> {
+        if !yes(dictionary, CG_ON_CONSOLE_KEY) || !yes(dictionary, CG_LOGIN_DONE_KEY) {
+            return None;
+        }
+        Some((number(dictionary, CG_USER_ID_KEY)?, number(dictionary, CG_AUDIT_ID_KEY)?))
     }
-    let uid = number(dictionary.0, c"kCGSessionUserIDKey")?;
-    let session = number(dictionary.0, c"kCGSessionAuditIDKey")?;
+    fn from_dynamic_store() -> Option<(u32, u32)> {
+        let key = unsafe { CFStringCreateWithCString(std::ptr::null(), c"State:/Users/ConsoleUser".as_ptr(), 0x0800_0100) };
+        if key.is_null() { return None; }
+        let key = Owned(key);
+        let store = unsafe { SCDynamicStoreCopyValue(std::ptr::null(), key.0) };
+        if store.is_null() { return None; }
+        let store = Owned(store);
+        if unsafe { CFGetTypeID(store.0) != CFDictionaryGetTypeID() } { return None; }
+        let sessions = value(store.0, c"SessionInfo")?;
+        if unsafe { CFGetTypeID(sessions) != CFArrayGetTypeID() } { return None; }
+        let count = unsafe { CFArrayGetCount(sessions) };
+        if !(0..=64).contains(&count) { return None; }
+        let mut found = None;
+        for index in 0..count {
+            let entry = unsafe { CFArrayGetValueAtIndex(sessions, index) };
+            if entry.is_null() || unsafe { CFGetTypeID(entry) != CFDictionaryGetTypeID() } { continue; }
+            if let Some(session) = on_console(entry) {
+                if found.replace(session).is_some() { return None; }
+            }
+        }
+        found
+    }
+    let current = if gui { unsafe { CGSessionCopyCurrentDictionary() } } else { std::ptr::null() };
+    let (uid, session) = if current.is_null() {
+        from_dynamic_store()?
+    } else {
+        let current = Owned(current);
+        on_console(current.0)?
+    };
     (session != 0 && session != u32::MAX
         && enclave_core::runtime_paths::console_uid() == Some(uid)).then_some((uid, session))
 }
@@ -213,7 +269,7 @@ impl BoundOidcStepUp {
         -> EnclaveResult<Self> {
         intent.validate()?;
         if intent.action_class!=ActionClass::A4 || deadline_ns<=t_start_ns
-            || deadline_ns-t_start_ns>crate::ceremony::CEREMONY_BUDGET_NS
+            || deadline_ns-t_start_ns>crate::ceremony::OIDC_STEP_UP_BUDGET_NS
             || token.is_empty() || token.len()>MAX_TOKEN_BYTES || nonce.is_empty() || nonce.len()>256 {
             fail!(EACCES,"OIDC_CEREMONY_BINDING");
         }
@@ -226,8 +282,11 @@ impl BoundOidcStepUp {
     /// Consume this exact-intent, nonce and principal proof once. Callers supply
     /// their own trusted clocks and still enforce live policy/release generation.
     pub fn verify_once(self, intent: &IntentPayloadV1, now_unix: i64, now_ns: u64) -> EnclaveResult<OidcSubject> {
+        // The step-up arrived by its sign-in deadline; the chained window then
+        // opened no later than that and lasts at most CEREMONY_BUDGET_NS.
+        let consume_by = self.deadline_ns.saturating_add(crate::ceremony::CEREMONY_BUDGET_NS);
         if intent.action_class != ActionClass::A4 || intent.d_jcs()? != self.d_jcs
-            || now_ns < self.t_start_ns || now_ns >= self.deadline_ns {
+            || now_ns < self.t_start_ns || now_ns >= consume_by {
             fail!(EACCES, "OIDC_CEREMONY_BINDING");
         }
         if now_unix < 0 || now_unix >= self.authority_chain_expires_unix {
@@ -274,6 +333,46 @@ impl BoundOidcStepUp {
 
 #[cfg(test)]
 mod tests {
+    /// P2 regression: the same-UID dev fleet's CAS runs at custody's UID; the
+    /// installed path keeps SwarmSync's (SERVER_UID_MISMATCH otherwise).
+    #[test]
+    fn cas_server_uid_follows_dev_same_uid() {
+        assert_eq!(super::cas_server_uid(true), enclave_core::ipc::geteuid());
+        assert_eq!(super::cas_server_uid(false), enclave_core::daemon::DaemonId::SwarmSync.uid());
+    }
+
+    /// The session keys must be CoreGraphics' real strings (a wrong key made
+    /// every lookup refuse). Run locally as the console user (ssh and other
+    /// users skip), the lookup must find this UID and a real audit session.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn console_session_is_found_from_inside_the_gui_session() {
+        let own = unsafe { libc::getuid() };
+        let remote = std::env::var_os("SSH_CONNECTION").is_some();
+        if remote || enclave_core::runtime_paths::console_uid() != Some(own) {
+            eprintln!("skipped: not the console user's local session");
+            return;
+        }
+        let (uid, session) = super::current_console_session().expect("CGSession keys must resolve");
+        assert_eq!(uid, own);
+        assert!(session != 0 && session != u32::MAX);
+    }
+
+    /// Installed custody is a LaunchDaemon with no GUI session, where
+    /// CoreGraphics reports none (OIDC_BROKER_SESSION_INVALID on every A4,
+    /// B8.2). The dynamic-store path it uses instead must name the same
+    /// on-console session the GUI sees. Same local-console condition.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_daemon_finds_the_same_console_session_through_the_dynamic_store() {
+        let own = unsafe { libc::getuid() };
+        if std::env::var_os("SSH_CONNECTION").is_some() || enclave_core::runtime_paths::console_uid() != Some(own) {
+            eprintln!("skipped: not the console user's local session");
+            return;
+        }
+        let gui = super::console_session(true).expect("GUI session");
+        assert_eq!(super::console_session(false), Some(gui), "dynamic store agrees with CoreGraphics");
+    }
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
     use enclave_core::profile::Profile;
@@ -284,7 +383,7 @@ mod tests {
             v:1, schema_version:Some("enclave.intent.v1".into()), action_class:ActionClass::A4,
             profile:Profile::L1, data_class:None,
             spiffe_id:"spiffe://corporate.internal/enclave/uid/704".into(),
-            tool_name:"depot://analytics/export_csv".into(), target_namespace:Some("dev-billing".into()),
+            tool_name:"mcp://analytics/export_csv".into(), target_namespace:Some("dev-billing".into()),
             human_summary_trusted:None,row_count_bound:Some(1),arguments_jcs_sha256:Some("aa".repeat(32)),
             canonical_arguments_blake3:"bb".repeat(32),model_blake3:None,policy_blake3:"cc".repeat(32),
             qif_millibits_delta:Some(0),custody_grant:None,boot_epoch_id:enclave_core::seq::new_boot_epoch_id(),
@@ -403,7 +502,11 @@ mod tests {
         assert!(grant(&intent,"synthetic-subject","fresh-intent-nonce",11).verify_once(&changed,NOW,101).unwrap_err().is("OIDC_CEREMONY_BINDING"));
         changed=intent.clone();changed.row_count_bound=Some(2);
         assert!(grant(&intent,"synthetic-subject","fresh-intent-nonce",11).verify_once(&changed,NOW,101).is_err());
-        for now in [99,10_000_000_100] {assert!(grant(&intent,"synthetic-subject","fresh-intent-nonce",11).verify_once(&intent,NOW,now).unwrap_err().is("OIDC_CEREMONY_BINDING"));}
+        // Consumable from the request start until the chained window that may
+        // open as late as the sign-in deadline has closed, and never after.
+        let consume_by=10_000_000_100+crate::ceremony::CEREMONY_BUDGET_NS;
+        assert!(grant(&intent,"synthetic-subject","fresh-intent-nonce",11).verify_once(&intent,NOW,consume_by-1).is_ok());
+        for now in [99,consume_by] {assert!(grant(&intent,"synthetic-subject","fresh-intent-nonce",11).verify_once(&intent,NOW,now).unwrap_err().is("OIDC_CEREMONY_BINDING"));}
         // Replaying the old signed token into a new ceremony's nonce refuses.
         let mut next=grant(&intent,"synthetic-subject","fresh-intent-nonce",11);
         next.nonce="next-intent-nonce".into();
@@ -436,7 +539,7 @@ mod tests {
     fn native_oidc_never_uses_unsigned_input_or_unscoped_broker() {
         let mut value=intent();value.action_class=ActionClass::A3;
         value.required_factors=crate::factors::required_factors(value.profile,value.action_class,false).into_iter().collect();
-        let mut provider=NativeIntentOidcProvider::new("/nonexistent-cas".into(),"/nonexistent-broker".into());
+        let mut provider=NativeIntentOidcProvider::new("/nonexistent-cas".into(),"/nonexistent-broker".into(),false);
         let now=enclave_core::clock::boot_clock_ns();
         assert!(provider.acquire(&value,now,now+10_000_000_000,&AtomicBool::new(false)).unwrap_err().is("OIDC_CEREMONY_BINDING"));
         assert!(broker_config(Path::new("relative/untrusted"),NOW).unwrap_err().is("OIDC_BROKER_CONFIG_PROTECTION"));
@@ -455,7 +558,7 @@ mod tests {
             cancelled: &AtomicBool) -> EnclaveResult<BoundOidcStepUp> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             assert!(!cancelled.load(Ordering::Acquire));
-            assert_eq!(deadline - start, crate::ceremony::CEREMONY_BUDGET_NS);
+            assert_eq!(deadline - start, crate::ceremony::OIDC_STEP_UP_BUDGET_NS);
             self.clock.advance_ms(self.delay_ms);
             if self.refuse { fail!(EACCES, "SYNTHETIC_IDP_REFUSAL"); }
             let mut proof = grant(intent, "synthetic-subject", "fresh-intent-nonce", 11);
@@ -465,9 +568,11 @@ mod tests {
     }
 
     #[test]
-    fn admitted_engine_consumes_genuine_proof_and_keeps_original_budget() {
+    fn admitted_engine_signs_in_then_opens_a_fresh_chained_window() {
         use crate::{biometric::{Scripted, ScriptedCoreAuthUi}, ceremony::{CeremonyEngine, CeremonyHardware}, clock::{Clock, TestClock}};
-        for delay_ms in [200, 10_000] {
+        // A 10 s sign-in used to exhaust the whole A4; the chained window now
+        // opens after it. A sign-in past its own 60 s budget never prompts.
+        for delay_ms in [200, 10_000, 59_000, 60_000] {
             let clock = TestClock::at(NOW);
             let original_start = clock.now_ns();
             let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -479,12 +584,12 @@ mod tests {
                 biometric: Some(&mut bio), sep_key: Some(key), ..Default::default()
             }, &clock);
             assert_eq!(calls.load(Ordering::SeqCst), 1);
-            if delay_ms == 200 {
+            if delay_ms < 60_000 {
                 let proof = result.unwrap();
                 assert!(proof.factors.contains(&crate::factors::Factor::OidcStepUp));
                 assert!(proof.factors.contains(&crate::factors::Factor::TouchIdCoreauthui));
             } else {
-                assert!(result.unwrap_err().is("CEREMONY_BUDGET_EXCEEDED"));
+                assert!(result.unwrap_err().is("OIDC_STEP_UP_DEADLINE"));
                 assert!(bio.shown.is_empty(), "expired acquisition cannot start Touch ID");
             }
         }
@@ -575,7 +680,8 @@ mod tests {
 
         for start in [clock.now_ns() + 1, clock.now_ns()] {
             let mut engine = CeremonyEngine::new(Profile::L1);
-            if start == clock.now_ns() { clock.advance_ms(10_000); }
+            // Expired: the request is older than the whole sign-in budget.
+            if start == clock.now_ns() { clock.advance_ms(crate::ceremony::OIDC_STEP_UP_BUDGET_NS / 1_000_000); }
             assert!(engine.run(&intent(), None, CeremonyHardware { ceremony_start_ns: Some(start),
                 oidc_provider: Some(&mut provider), ..Default::default() }, &clock).is_err());
         }
@@ -587,11 +693,16 @@ mod tests {
 /// The browser OAuth/PKCE executable must implement the documented typed exchange;
 /// an absent/unpinned/wrong-session broker always refuses before receiving facts.
 #[derive(Debug)]
-pub struct NativeIntentOidcProvider { socket_dir: PathBuf, broker_config: PathBuf }
+pub struct NativeIntentOidcProvider { socket_dir: PathBuf, broker_config: PathBuf, dev_same_uid: bool }
 
 impl NativeIntentOidcProvider {
     /// Configure existing signed services. This creates no host paths or daemon.
-    pub fn new(socket_dir: PathBuf, broker_config: PathBuf) -> Self { Self { socket_dir, broker_config } }
+    /// `dev_same_uid` mirrors custody's development fleet mode (refused by a
+    /// deployment target): CAS then runs at custody's own UID, as for the
+    /// metadata source. The broker's own pins are unchanged.
+    pub fn new(socket_dir: PathBuf, broker_config: PathBuf, dev_same_uid: bool) -> Self {
+        Self { socket_dir, broker_config, dev_same_uid }
+    }
 }
 
 fn exchange<Req: Serialize, Resp: DeserializeOwned>(client: Client, request: &Req,
@@ -614,6 +725,12 @@ fn exchange<Req: Serialize, Resp: DeserializeOwned>(client: Client, request: &Re
     match reply { Reply::Ok(value) => Ok(value), Reply::Err(_) => Err(err!(EACCES, "OIDC_BROKER_REFUSED")) }
 }
 
+/// The UID CAS must run as: SwarmSync's, or custody's own in the
+/// development fleet's same-UID mode (as for the metadata source).
+fn cas_server_uid(dev_same_uid: bool) -> u32 {
+    if dev_same_uid { enclave_core::ipc::geteuid() } else { DaemonId::SwarmSync.uid() }
+}
+
 fn remaining(deadline: u64) -> EnclaveResult<std::time::Duration> {
     let now = enclave_core::clock::boot_clock_ns();
     if now >= deadline { fail!(ETIMEDOUT, "OIDC_CEREMONY_DEADLINE"); }
@@ -625,14 +742,15 @@ impl IntentOidcProvider for NativeIntentOidcProvider {
         cancelled: &AtomicBool) -> EnclaveResult<BoundOidcStepUp> {
         intent.validate()?;
         if intent.action_class != ActionClass::A4 || deadline_ns <= t_start_ns
-            || deadline_ns - t_start_ns > crate::ceremony::CEREMONY_BUDGET_NS
+            || deadline_ns - t_start_ns > crate::ceremony::OIDC_STEP_UP_BUDGET_NS
             || enclave_core::clock::boot_clock_ns() < t_start_ns { fail!(EACCES, "OIDC_CEREMONY_BINDING"); }
         let now = enclave_crypto::time::now_unix();
         let (broker, broker_digest) = broker_config(&self.broker_config, now)?;
         let cas_requirement = CodeRequirement::daemon(DaemonId::SwarmSync);
         let clock_anchor = ReceiptClockAnchor::capture()?;
+        let cas_uid = cas_server_uid(self.dev_same_uid);
         let cas = Client::connect_verified_deadline(&self.socket_dir.join(DaemonId::SwarmSync.socket_name()),
-            DaemonId::SwarmSync.uid(), Some(&cas_requirement), remaining(deadline_ns)?)?;
+            cas_uid, (!self.dev_same_uid).then_some(&cas_requirement), remaining(deadline_ns)?)?;
         #[derive(Serialize)] enum Fetch { FetchCustodyTarget { target: CustodyTarget } }
         #[derive(Deserialize)] enum CasTarget { CustodyTarget(CustodyTargetReceipt) }
         let CasTarget::CustodyTarget(receipt) = exchange(cas,

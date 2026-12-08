@@ -574,7 +574,7 @@ mod tests {
 
     fn tool(ac: ActionClass, sink: Conf) -> ToolResource {
         ToolResource {
-            name: "depot://postgres/select_bounded".into(),
+            name: "mcp://postgres/select_bounded".into(),
             action_class: ac,
             sink_clearance: sink,
             namespace: "dev-billing".into(),
@@ -720,7 +720,7 @@ mod f70_tests {
             "unverified".into(),
             0,
             ToolResource {
-                name: format!("depot://unknown/{n}"),
+                name: format!("mcp://unknown/{n}"),
                 action_class: ActionClass::A1,
                 sink_clearance: Conf::C1,
                 namespace: "unknown".into(),

@@ -23,10 +23,19 @@
       "const": 1
     },
     "action_class": {
-      "enum": ["A1", "A2", "A3", "A4"]
+      "enum": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+      ]
     },
     "profile": {
-      "enum": ["L1", "L2", "L3"]
+      "enum": [
+        "L1",
+        "L2",
+        "L3"
+      ]
     },
     "spiffe_id": {
       "type": "string",
@@ -66,7 +75,10 @@
       "type": "integer"
     },
     "custody_grant": {
-      "enum": ["none", "Custody::ReversibleTokenize"]
+      "enum": [
+        "none",
+        "Custody::ReversibleTokenize"
+      ]
     },
     "required_factors": {
       "type": "array",
@@ -109,7 +121,12 @@
       "maxLength": 128
     },
     "data_class": {
-      "enum": ["C1", "C2", "C3", "C4"]
+      "enum": [
+        "C1",
+        "C2",
+        "C3",
+        "C4"
+      ]
     }
   },
   "allOf": [
@@ -117,10 +134,16 @@
       "if": {
         "properties": {
           "action_class": {
-            "enum": ["A3", "A4"]
+            "enum": [
+              "A3",
+              "A4"
+            ]
           },
           "profile": {
-            "enum": ["L2", "L3"]
+            "enum": [
+              "L2",
+              "L3"
+            ]
           }
         }
       },
@@ -147,7 +170,10 @@
       "if": {
         "properties": {
           "action_class": {
-            "enum": ["A3", "A4"]
+            "enum": [
+              "A3",
+              "A4"
+            ]
           },
           "profile": {
             "const": "L1"
@@ -187,7 +213,9 @@
             "minimum": 2
           }
         },
-        "required": ["row_count_bound"]
+        "required": [
+          "row_count_bound"
+        ]
       },
       "then": {
         "properties": {
@@ -207,7 +235,9 @@
             "const": "C4"
           }
         },
-        "required": ["data_class"]
+        "required": [
+          "data_class"
+        ]
       },
       "then": false,
       "description": "L1 never detokenizes C4 (ADR-007): C4 is erased at ingress"
@@ -236,7 +266,10 @@
     "UserTurnV1": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["directive_short", "attachments"],
+      "required": [
+        "directive_short",
+        "attachments"
+      ],
       "properties": {
         "directive_short": {
           "type": "string",
@@ -248,7 +281,11 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["handle", "label", "blake3"],
+            "required": [
+              "handle",
+              "label",
+              "blake3"
+            ],
             "properties": {
               "handle": {
                 "type": "string",
@@ -259,13 +296,26 @@
                   {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["c", "t"],
+                    "required": [
+                      "c",
+                      "t"
+                    ],
                     "properties": {
                       "c": {
-                        "enum": ["C1", "C2", "C3", "C4"]
+                        "enum": [
+                          "C1",
+                          "C2",
+                          "C3",
+                          "C4"
+                        ]
                       },
                       "t": {
-                        "enum": ["T0", "T1", "T2", "T3"]
+                        "enum": [
+                          "T0",
+                          "T1",
+                          "T2",
+                          "T3"
+                        ]
                       }
                     }
                   },
@@ -283,7 +333,13 @@
                 "pattern": "^[0-9a-f]{64}$"
               },
               "kind": {
-                "enum": ["paste", "file", "stacktrace", "clipboard", "url"]
+                "enum": [
+                  "paste",
+                  "file",
+                  "stacktrace",
+                  "clipboard",
+                  "url"
+                ]
               }
             }
           }

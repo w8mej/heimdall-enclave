@@ -22,7 +22,7 @@ pub mod backends;
 pub mod classes;
 pub mod dfa;
 pub mod ece;
-/// Daemon entry point (shared by the binary and `depot-enclave __daemon`).
+/// Daemon entry point (shared by the binary and `mcp-enclave __daemon`).
 pub mod entry;
 pub mod manifest;
 /// Real WebKit execution restricted to a built-in owned offline document.

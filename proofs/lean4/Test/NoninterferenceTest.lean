@@ -14,7 +14,7 @@ open Enclave
 -- Construct a concrete plan with a parameterized SQL tool call
 def samplePlan : VerifiedStarlarkAST :=
   { tool_calls := [
-      { tool_id := "depot.database.query"
+      { tool_id := "mcp.database.query"
       , structural_args := [
           ASTStructuralArg.Ident "SELECT_PATIENT_RECORDS"
         , ASTStructuralArg.Op "WHERE_EQUALS" [ASTStructuralArg.SchemaField "patient_id"]

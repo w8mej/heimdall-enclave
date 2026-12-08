@@ -375,9 +375,29 @@ impl<'a> X509Cert<'a> {
             vk.verify_strict(self.tbs_raw, &sig)
                 .map_err(|e| err!(EACCES, "CERT_SIG_VERIFY_FAILED", "{e}"))?;
             Ok(())
+        } else if let Some(scheme) = rsa_pkcs1_scheme(algorithm.value) {
+            // Yubico's 2024+ attestation hierarchy (firmware 5.7+) is RSA:
+            // "Yubico Attestation Root 1" and its intermediates. PKCS#1 v1.5
+            // only, 2048..8192-bit moduli; `public_key` is the SPKI bit
+            // string, i.e. the PKCS#1 RSAPublicKey that ring expects.
+            ring::signature::UnparsedPublicKey::new(scheme, issuer_pubkey)
+                .verify(self.tbs_raw, self.signature)
+                .map_err(|_| err!(EACCES, "CERT_SIG_VERIFY_FAILED", "rsa"))?;
+            Ok(())
         } else {
             fail!(EINVAL, "UNSUPPORTED_CERT_ALG");
         }
+    }
+}
+
+/// sha{256,384,512}WithRSAEncryption (1.2.840.113549.1.1.{11,12,13}).
+fn rsa_pkcs1_scheme(oid: &[u8]) -> Option<&'static ring::signature::RsaParameters> {
+    const PREFIX: [u8; 8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01];
+    match oid.strip_prefix(&PREFIX[..])? {
+        [0x0b] => Some(&ring::signature::RSA_PKCS1_2048_8192_SHA256),
+        [0x0c] => Some(&ring::signature::RSA_PKCS1_2048_8192_SHA384),
+        [0x0d] => Some(&ring::signature::RSA_PKCS1_2048_8192_SHA512),
+        _ => None,
     }
 }
 
@@ -883,6 +903,35 @@ mod tests {
         let mut bad_pk = pk_ca.clone();
         bad_pk[10] ^= 0xff;
         assert!(cert.verify_signature(&bad_pk).is_err());
+    }
+
+    /// The pinned allowlist's firmware 5.8 entry carries Yubico's RSA
+    /// hierarchy: Root 1 -> Intermediate A 1 -> FIDO Attestation A 1.
+    #[test]
+    fn yubico_rsa_hierarchy_signatures_verify_and_tampering_refuses() {
+        let list: serde_json::Value = serde_json::from_str(include_str!("../../../../packaging/fido-mds/yubico.json")).unwrap();
+        let entry = list["entries"].as_array().unwrap().iter().find(|e| e["aaguid"] == "f4ce5fc057d346f5a736efb7d5bc63b5").unwrap();
+        let certs: Vec<Vec<u8>> = entry["attestation_root_certificates"].as_array().unwrap().iter()
+            .map(|c| crate::ctap::mds::decode_cert_str(c.as_str().unwrap()).unwrap()).collect();
+        let named = |cn: &str| certs.iter().find(|der| {
+            let (_, c) = x509_parser::parse_x509_certificate(der).unwrap();
+            let found = c.subject().iter_common_name().any(|n| n.as_str() == Ok(cn));
+            found
+        }).unwrap().clone();
+        let (root, intermediate, fido) = (named("Yubico Attestation Root 1"), named("Yubico Attestation Intermediate A 1"), named("Yubico FIDO Attestation A 1"));
+        let root_key = X509Cert::parse(&root).unwrap().public_key.to_vec();
+        X509Cert::parse(&root).unwrap().verify_signature(&root_key).unwrap();
+        X509Cert::parse(&intermediate).unwrap().verify_signature(&root_key).unwrap();
+        let intermediate_key = X509Cert::parse(&intermediate).unwrap().public_key.to_vec();
+        X509Cert::parse(&fido).unwrap().verify_signature(&intermediate_key).unwrap();
+        // The wrong issuer, or a single flipped signature bit, refuses.
+        assert!(X509Cert::parse(&fido).unwrap().verify_signature(&root_key).is_err());
+        let mut tampered = fido.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        assert!(X509Cert::parse(&tampered).unwrap().verify_signature(&intermediate_key).is_err());
+        // A CA certificate is never accepted as the attestation leaf.
+        assert!(validate_path(&[fido.clone(), intermediate.clone()], &[root.clone()], 1_795_000_000).unwrap_err().is("ATTESTATION_LEAF_IS_CA"));
     }
 
     #[test]

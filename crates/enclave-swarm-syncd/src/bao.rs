@@ -49,6 +49,46 @@ pub fn encode_bao_stream(data: &[u8]) -> EnclaveResult<Vec<u8>> {
     Ok(encoded)
 }
 
+/// Positioned reads from a file, for file-backed Bao encoding.
+struct FileAt<'a>(&'a std::fs::File);
+impl bao_tree::io::sync::ReadAt for FileAt<'_> {
+    fn read_at(&self, pos: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        std::os::unix::fs::FileExt::read_at(self.0, buf, pos)
+    }
+}
+impl bao_tree::io::sync::Size for FileAt<'_> {
+    fn size(&self) -> std::io::Result<Option<u64>> {
+        Ok(Some(self.0.metadata()?.len()))
+    }
+}
+
+/// Encode a whole file as a full Bao stream into `encoded`, holding only the
+/// outboard (about 0.4% of the size) in memory, never the data. Returns the
+/// Bao root, identical to [`bao_root`] over the same bytes.
+pub fn encode_bao_file(data: &std::fs::File, encoded: impl std::io::Write) -> EnclaveResult<String> {
+    let size = data.metadata().map_err(|e| err!(EIO, "BAO_ENCODE", "{e}"))?.len();
+    let tree = BaoTree::new(size, block_size());
+    let outboard_len = usize::try_from(tree.outboard_size()).map_err(|_| err!(E2BIG, "BAO_ENCODE"))?;
+    let mut outboard = PreOrderMemOutboard { root: blake3::hash(&[]), tree, data: vec![0u8; outboard_len] };
+    // Read from offset 0 by position: the caller's file cursor is irrelevant.
+    struct From0<'a>(&'a std::fs::File, u64);
+    impl std::io::Read for From0<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = std::os::unix::fs::FileExt::read_at(self.0, buf, self.1)?;
+            self.1 += n as u64;
+            Ok(n)
+        }
+    }
+    let reader = std::io::BufReader::with_capacity(1 << 20, From0(data, 0));
+    outboard.root = bao_tree::io::sync::outboard(reader, tree, &mut outboard)
+        .map_err(|e| err!(EIO, "BAO_ENCODE", "{e}"))?;
+    let mut writer = std::io::BufWriter::with_capacity(1 << 20, encoded);
+    encode_ranges(FileAt(data), &outboard, &ChunkRanges::all(), &mut writer)
+        .map_err(|e| err!(EIO, "BAO_ENCODE", "{e}"))?;
+    std::io::Write::flush(&mut writer).map_err(|e| err!(EIO, "BAO_ENCODE", "{e}"))?;
+    Ok(outboard.root.to_hex().to_string())
+}
+
 /// Incrementally verify a Bao stream against an expected Bao root.
 /// Returns the verified leaves (slices) in order, or fails immediately on any
 /// parent hash or leaf slice corruption without buffering further unverified bytes.
@@ -86,6 +126,23 @@ pub fn verify_bao_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_encoding_matches_the_in_memory_stream() {
+        for len in [1usize, LEAF_SIZE, LEAF_SIZE * 5 + 77] {
+            let data: Vec<u8> = (0..len).map(|i| (i * 31 % 251) as u8).collect();
+            let path = std::env::temp_dir().join(format!("bao-file-{:x}", enclave_core::rng::u64()));
+            std::fs::write(&path, &data).unwrap();
+            let mut file = std::fs::File::open(&path).unwrap();
+            // A cursor at the end must not matter.
+            std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0)).unwrap();
+            let mut encoded = Vec::new();
+            let root = encode_bao_file(&file, &mut encoded).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            assert_eq!(root, bao_root(&data), "{len}");
+            assert_eq!(encoded, encode_bao_stream(&data).unwrap(), "{len}");
+        }
+    }
 
     #[test]
     fn test_bao_root_and_outboard() {

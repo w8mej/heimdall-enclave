@@ -1,0 +1,2524 @@
+{
+  "schema_version": 1,
+  "meaning": "Proposed obligations for all 57 planned slices. These are not compiled declarations, executed tests or validated benchmark packages.",
+  "shared_contract": "CONTRACT.md",
+  "closure_schema": "closure-record.schema.json",
+  "tasks": [
+    {
+      "id": "L4G-00A",
+      "kind": "proof",
+      "domain": "All executions of the published supported source subset; byte strings are UTF-8 where Rust String is used and machine casts have explicit bounds.",
+      "required_result": "Derive source-to-model simulation and encoder totality on the valid domain; reject unsupported syntax and source/certificate mismatches.",
+      "proposed_theorems": [
+        "Enclave.Crux.source_execution_refines_ticket_encoding"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-tool-host/src/ticket.rs",
+          "symbol": "signing_bytes"
+        },
+        {
+          "path": "scripts/check-lean.py",
+          "symbol": "REQUIRED_THEOREMS"
+        }
+      ],
+      "positive_case": "A valid V2 ticket with and without a module digest.",
+      "semantic_mutation_to_reject": "Alter endianness or a domain byte while leaving the copied Lean encoder unchanged.",
+      "existing_regression_commands": [
+        "python3 scripts/check-lean.py",
+        "python3 -m unittest discover -s scripts/tests -p test_lean_gate.py"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "An unsupported source construct or mismatched certificate.",
+        "A type-correct weakening of an independent definition."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-00B",
+      "kind": "infrastructure",
+      "domain": "The frozen specification, dependency closure, source certificate, compiler and verifier inputs for each supported component.",
+      "required_result": "Deliver a reusable checked contract interface, a real pilot consumer and trusted verification that protects definitions as well as theorem types; do not supply simulation as an unproved parameter.",
+      "proposed_theorems": [],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-tool-host/src/ticket.rs",
+          "symbol": "signing_bytes"
+        },
+        {
+          "path": "scripts/check-lean.py",
+          "symbol": "REQUIRED_THEOREMS"
+        }
+      ],
+      "positive_case": "The pilot proof and production witness pass in a fresh verifier.",
+      "semantic_mutation_to_reject": "Keep the theorem type but redefine its referenced safety predicate to True.",
+      "existing_regression_commands": [
+        "python3 scripts/check-lean.py",
+        "python3 -m unittest discover -s scripts/tests -p test_lean_gate.py"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "An unsupported source construct or mismatched certificate.",
+        "A type-correct weakening of an independent definition."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-01A",
+      "kind": "proof",
+      "domain": "All parsed tickets, independent dispatch targets, argument bytes and u64 clocks; admissible fields and TTL are checked, not presumed.",
+      "required_result": "Every accepted ticket binds the actual signed V2 fields, dispatcher target, argument digest, row format/bound and optional module; issuance expiry arithmetic refines saturating u64 semantics.",
+      "proposed_theorems": [
+        "Enclave.Crux.verified_ticket_binds_native_dispatch_fields"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-tool-host/src/ticket.rs",
+          "symbol": "verify"
+        },
+        {
+          "path": "crates/enclave-tool-host/src/replay.rs",
+          "symbol": "consume"
+        },
+        {
+          "path": "crates/enclave-tool-host/src/host.rs",
+          "symbol": "execute_cwasm"
+        }
+      ],
+      "positive_case": "Both output formats and valid tickets at issuance and exact expiry.",
+      "semantic_mutation_to_reject": "Use ticket-provided target as the expected target, or alter row interpretation after verification.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-tool-host --lib",
+        "cargo test --locked -p enclave-tool-host --test durable_tickets"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Wrong target/module/argument digest or expiry boundary.",
+        "Duplicate live ticket after crash and reopen."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-01B",
+      "kind": "proof",
+      "domain": "Arbitrary finite concurrent verify/consume/commit/dispatch/crash/reopen histories, under explicit storage and issuer-ID contracts.",
+      "required_result": "Each dispatch has valid authorization and a ticket cannot dispatch twice while its signed validity interval remains live; derive replay state across restarts and clock high-water checks. Do not claim exactly-once external effects.",
+      "proposed_theorems": [
+        "Enclave.Crux.dispatch_history_has_live_single_use_authorization"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-tool-host/src/ticket.rs",
+          "symbol": "verify"
+        },
+        {
+          "path": "crates/enclave-tool-host/src/replay.rs",
+          "symbol": "consume"
+        },
+        {
+          "path": "crates/enclave-tool-host/src/host.rs",
+          "symbol": "execute_cwasm"
+        }
+      ],
+      "positive_case": "One durable consumption followed by one actual tool callback.",
+      "semantic_mutation_to_reject": "Move replay commit after the callback, or prune records at expiry equality.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-tool-host --lib",
+        "cargo test --locked -p enclave-tool-host --test durable_tickets"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Wrong target/module/argument digest or expiry boundary.",
+        "Duplicate live ticket after crash and reopen."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-02A",
+      "kind": "proof",
+      "domain": "Authenticated root/child chains including received attenuations, supported caveats, i64 slices, depth <=4 and whole-tree call limit 64.",
+      "required_result": "Registration preserves per-root identity, every authority restriction, exclusive slice ownership and depth/call limits, including sealed/transported token representations.",
+      "proposed_theorems": [
+        "Enclave.Crux.registered_child_preserves_authenticated_authority"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/delegation.rs",
+          "symbol": "record_call_with_charge"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/delegation.rs",
+          "symbol": "spawn"
+        }
+      ],
+      "positive_case": "A permitted external attenuation registers once and retains its permitted tool.",
+      "semantic_mutation_to_reject": "Register the same child twice under different wire encodings or accept an unverified parent.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test conjunctive_pdp delegation"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "External forged/repeated registration and over-budget sibling.",
+        "Call 65 or depth 5 under a real authenticated root."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-02B",
+      "kind": "proof",
+      "domain": "Arbitrary service histories of mint/spawn/receive/reserve/spend/reject/retry, with separate roots and actual accepted machine charges.",
+      "required_result": "All descendants exclusive residuals plus cumulative spending are bounded by their authenticated root budget; every charged effect uses the correct root and calls never exceed 64. Conservative failed-call reservations remain consumed where production specifies.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_delegation_service_trace_conserves"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/delegation.rs",
+          "symbol": "record_call_with_charge"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/delegation.rs",
+          "symbol": "spawn"
+        }
+      ],
+      "positive_case": "Two siblings spend disjoint slices and the 64th allowed call succeeds.",
+      "semantic_mutation_to_reject": "Refund a reservation on an observable failure or charge the wrong root after token transport.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test conjunctive_pdp delegation"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "External forged/repeated registration and over-budget sibling.",
+        "Call 65 or depth 5 under a real authenticated root."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-03A",
+      "kind": "proof",
+      "domain": "All presented handles/envelopes and heap states reachable by allocation/release/wipe, including old epoch and turn values.",
+      "required_result": "Accepted resolution verifies the real MAC and exact stored envelope and binds content, epoch and current turn through the actual caller; framing and machine ID bounds are discharged separately.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_capability_resolution_binds_server_record"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/heap.rs",
+          "symbol": "verify_presented"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/heap.rs",
+          "symbol": "get"
+        }
+      ],
+      "positive_case": "Current-turn stored capability resolves with unchanged authenticated metadata.",
+      "semantic_mutation_to_reject": "Replay a correctly MACed old-turn envelope through a caller that omits the turn check.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --lib heap::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "A forged/downgraded envelope or old current-turn binding.",
+        "Reingested copied data with missing authenticated provenance."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-03B",
+      "kind": "proof",
+      "domain": "Arbitrary ingestion/derive/join/copy/release/wipe histories with real confidentiality, integrity and entity provenance.",
+      "required_result": "Every returned view or argument carries the join of its authenticated sources except an explicitly authorized release; resident accounting equals actual retained objects after success and failure.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_capability_views_preserve_source_labels"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/heap.rs",
+          "symbol": "verify_presented"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/heap.rs",
+          "symbol": "get"
+        }
+      ],
+      "positive_case": "Mixed-label joins preserve source labels. Public literals work before higher exposure; subsequent caller-authored arguments retain the exposure floor and require adequate sink clearance.",
+      "semantic_mutation_to_reject": "Resolve raw bytes through a literal/copy route that drops source provenance.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --lib heap::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "A forged/downgraded envelope or old current-turn binding.",
+        "Reingested copied data with missing authenticated provenance."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-04A",
+      "kind": "proof",
+      "domain": "Every constructor admitted by the actual checker in each frozen profile, including environments, calls, bindings, collections and runtime errors. Freeze standalone execute and narrower authority-bearing execute_live/live_check domains separately; preserve current live syntax/work/authority restrictions.",
+      "required_result": "Translate all admitted constructs to independent evaluation semantics; prove defined progress or specified runtime error and preservation of applicable value invariants. No silent syntax restriction.",
+      "proposed_theorems": [
+        "Enclave.Crux.admitted_native_ast_has_complete_operational_semantics"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/ast_check.rs",
+          "symbol": "check_plan"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/interpreter.rs",
+          "symbol": "EnclaveStarlarkV1"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/interpreter.rs",
+          "symbol": "execute_live"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/interpreter.rs",
+          "symbol": "PlanRuntime"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/live_check.rs",
+          "symbol": "check"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/frozen.rs",
+          "symbol": "parse_frozen_plan_with_guard"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/service.rs",
+          "symbol": "ExecuteTurnPlan"
+        }
+      ],
+      "positive_case": "Accepted function/scoping/collection programs with normal and specified error results.",
+      "semantic_mutation_to_reject": "Omit an accepted AST constructor from translation or treat shadowed reserved calls as ordinary calls.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test plan_interpreter",
+        "cargo test --locked -p enclave-agent-runtime --test f65_execution"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Reserved-name alias/shadow and profile-forbidden syntax.",
+        "Exhaustion/denial followed by an attempted governed callback."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-04B",
+      "kind": "proof",
+      "domain": "All accepted programs, actual fuel/call budgets, resolved arguments and callback outcomes including recursion and denial. Freeze standalone execute and narrower authority-bearing execute_live/live_check domains separately; preserve current live syntax/work/authority restrictions.",
+      "required_result": "Evaluation terminates within the published resource contract or reports exhaustion; no subsequent governed effect occurs after terminal denial/exhaustion and every tool callback is mediated by its checked target/arguments.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_fuel_and_tool_trace_refines_checked_execution"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/ast_check.rs",
+          "symbol": "check_plan"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/interpreter.rs",
+          "symbol": "EnclaveStarlarkV1"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/interpreter.rs",
+          "symbol": "execute_live"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/interpreter.rs",
+          "symbol": "PlanRuntime"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/live_check.rs",
+          "symbol": "check"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/plan/frozen.rs",
+          "symbol": "parse_frozen_plan_with_guard"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/service.rs",
+          "symbol": "ExecuteTurnPlan"
+        }
+      ],
+      "positive_case": "A permitted tool call and a program that exhausts fuel without a later callback.",
+      "semantic_mutation_to_reject": "Catch a tool-dispatch denial and continue with an unmediated callback.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test plan_interpreter",
+        "cargo test --locked -p enclave-agent-runtime --test f65_execution"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Reserved-name alias/shadow and profile-forbidden syntax.",
+        "Exhaustion/denial followed by an attempted governed callback."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-05A",
+      "kind": "proof",
+      "domain": "All admitted literal/capability requests crossing the declared trusted evaluator or conservative admission boundary; arbitrary malicious caller bytes are included.",
+      "required_result": "Derive confidentiality from authenticated origin or enforced conservative policy; an untrusted caller cannot relabel obtained confidential data as a public literal. The threat model does not infer provenance from content equality. Refine current shared monotone exposure across both label axes and configured durable restart; do not require a public-origin bypass.",
+      "proposed_theorems": [
+        "Enclave.Crux.authenticated_literal_provenance_cannot_be_lowered"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/tests/service_boundary.rs",
+          "symbol": "f66_literal_copy_must_not_drop_the_recorded_confidentiality"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/service.rs",
+          "symbol": "IfcService"
+        }
+      ],
+      "positive_case": "Public literals work before higher exposure; later arguments retain both exposure-label axes and work only with adequate sink clearance. Copied/transformed confidential data remains governed.",
+      "semantic_mutation_to_reject": "Accept a caller label or an untracked literal when the same caller has access to confidential input.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary f66_literal_copy_must_not_drop_the_recorded_confidentiality -- --exact"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Current main has repaired and unignored the F66 regression. Preserve its confidentiality assertion, durable conservative exposure policy and positive cases; universal source/IFC correspondence remains open. Require nonzero matching cases and never use --ignored to omit the regression.",
+      "negative_cases": [
+        "Confidential literal copy or transform without provenance.",
+        "Unauthorized endorsement/declassification or secret error output."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "after_repair_regression_command": "cargo test --locked -p enclave-agent-runtime --test service_boundary f66_literal_copy_must_not_drop_the_recorded_confidentiality -- --exact"
+    },
+    {
+      "id": "L4G-05B",
+      "kind": "proof",
+      "domain": "Pairs of executions with equivalent public inputs and equal permitted-release observations, under explicit endorsement/declassification authority and scope.",
+      "required_result": "Ordinary steps preserve real label flow; authorized endorsement changes integrity and authorized declassification changes confidentiality only under their separate content-bound policies. Derive the two-run relation.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_authorized_release_preserves_relational_policy"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/tests/service_boundary.rs",
+          "symbol": "f66_literal_copy_must_not_drop_the_recorded_confidentiality"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/service.rs",
+          "symbol": "IfcService"
+        }
+      ],
+      "positive_case": "A valid authorized release and an unrelated public computation.",
+      "semantic_mutation_to_reject": "Use one generic endorsed flag to permit either integrity upgrade or confidentiality downgrade.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary f66_literal_copy_must_not_drop_the_recorded_confidentiality -- --exact"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Confidential literal copy or transform without provenance.",
+        "Unauthorized endorsement/declassification or secret error output."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-05C",
+      "kind": "proof",
+      "domain": "Arbitrary paired interpreter/service/IPC histories and the published adversarial observation projection, including errors/cancel results.",
+      "required_result": "Every observable output maps to the proved IFC/release semantics; derive the composition from local results and actual output callers, with timing/size exclusions explicit.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_tool_ipc_observations_refine_ifc"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/tests/service_boundary.rs",
+          "symbol": "f66_literal_copy_must_not_drop_the_recorded_confidentiality"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/service.rs",
+          "symbol": "IfcService"
+        }
+      ],
+      "positive_case": "Equivalent public observations for two different secrets under the permitted-release relation.",
+      "semantic_mutation_to_reject": "Add an error message or direct IPC output containing a secret outside the mediated observation path.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary f66_literal_copy_must_not_drop_the_recorded_confidentiality -- --exact"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Confidential literal copy or transform without provenance.",
+        "Unauthorized endorsement/declassification or secret error output."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-06A",
+      "kind": "proof",
+      "domain": "All admitted Cedar policy/entity/context values and authenticated Biscuit chains with actual typed facts and request context.",
+      "required_result": "Each allow satisfies real Cedar and every Biscuit restriction under the correct authority; forbid dominates permit and ambient/caller facts cannot replace authenticated facts.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_conjunctive_decision_obeys_authenticated_semantics"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/pdp.rs",
+          "symbol": "authorize"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/pdp.rs",
+          "symbol": "swap_cedar"
+        }
+      ],
+      "positive_case": "An independently signed permitted request plus a conjunctive deny control.",
+      "semantic_mutation_to_reject": "Keep a valid Cedar allow while skipping one Biscuit block or using an unknown issuer.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test conjunctive_pdp",
+        "cargo test --locked -p enclave-agent-runtime --test cedar_hot_swap"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "One denied Biscuit block despite Cedar permit.",
+        "Stale cached facts or mixed policy generations."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-06B",
+      "kind": "proof",
+      "domain": "All authorization/cache/hot-swap histories and machine clock values, including grace equality and rollback.",
+      "required_result": "Each decision uses one coherent policy snapshot and matching token/cache dependencies; request-specific facts remain fresh and old-bundle grace follows the declared monotone clock policy.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_cache_and_policy_snapshot_are_coherent"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/pdp.rs",
+          "symbol": "authorize"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/pdp.rs",
+          "symbol": "swap_cedar"
+        }
+      ],
+      "positive_case": "A valid decision before swap and valid explicitly permitted use within grace.",
+      "semantic_mutation_to_reject": "Read bundle hash from one policy generation and evaluate Cedar from another.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --test conjunctive_pdp",
+        "cargo test --locked -p enclave-agent-runtime --test cedar_hot_swap"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "One denied Biscuit block despite Cedar permit.",
+        "Stale cached facts or mixed policy generations."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-07A",
+      "kind": "proof",
+      "domain": "All JWS/header/claim/URI inputs and signed i64 times in the published URI grammar; malformed URI behavior is explicit.",
+      "required_result": "Successful verification binds actual method/URI, ES256 key, optional authenticated cnf.jkt and ath and overflow-free freshness. Prove exact chosen normalization equivalences, not an unspecified URI standard.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_dpop_uri_and_claim_binding_refines"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-crypto/src/dpop.rs",
+          "symbol": "normalize_htu"
+        },
+        {
+          "path": "crates/enclave-crypto/src/dpop.rs",
+          "symbol": "remember"
+        }
+      ],
+      "positive_case": "Supported case normalization and query/fragment handling with real signed proofs.",
+      "semantic_mutation_to_reject": "Compare signed and requested URI using inconsistent parsing, or mistake a self-signed proof for token-bound authority.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-crypto --lib dpop::tests",
+        "cargo test --locked -p enclave-crypto --test dpop_iat_overflow --test dpop_replay_partition"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Wrong token-bound key, ath or malformed URI.",
+        "A still-fresh proof replay after pruning or across binding modes."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-07B",
+      "kind": "proof",
+      "domain": "All bound/unbound cache histories, capacities, signed proof lifetimes and clock histories allowed by the frozen clock policy.",
+      "required_result": "A previously accepted jkt/jti cannot be readmitted while the same proof is still fresh, including future-issued proofs; expiry, saturation and cross-pool checks preserve this invariant. Enforce sufficient retention and rollback/restart policy.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_dpop_cache_blocks_all_still_fresh_replays"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-crypto/src/dpop.rs",
+          "symbol": "normalize_htu"
+        },
+        {
+          "path": "crates/enclave-crypto/src/dpop.rs",
+          "symbol": "remember"
+        }
+      ],
+      "positive_case": "Fresh distinct bound and unbound proofs succeed within their own capacities.",
+      "semantic_mutation_to_reject": "Expire by arrival time before iat+skew, or allow rollback after pruning to resurrect a proof.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-crypto --lib dpop::tests",
+        "cargo test --locked -p enclave-crypto --test dpop_iat_overflow --test dpop_replay_partition"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Wrong token-bound key, ath or malformed URI.",
+        "A still-fresh proof replay after pruning or across binding modes."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-08A",
+      "kind": "proof",
+      "domain": "All admitted signed root/timestamp/snapshot/targets/delegated metadata bytes and supported key/canonicalization encodings.",
+      "required_result": "Verified bytes determine exactly the semantic fields/references consumed by the model; thresholds count distinct authorized role keys and reject key-ID/role confusion or ambiguous parse interpretations.",
+      "proposed_theorems": [
+        "Enclave.Crux.authenticated_tuf_bytes_determine_role_views"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-crypto/src/tuf.rs",
+          "symbol": "update_root"
+        },
+        {
+          "path": "crates/enclave-crypto/src/tuf.rs",
+          "symbol": "restore"
+        }
+      ],
+      "positive_case": "Valid old/new threshold fixtures and matching authenticated target references.",
+      "semantic_mutation_to_reject": "Verify one parsed body while consuming duplicate/unknown fields from another interpretation.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-crypto --lib tuf::tests",
+        "cargo test --locked -p enclave-crypto --test tuf_interop"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Duplicate signer, key-ID/role confusion or altered reference.",
+        "Stale restored root/version/clock state."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-08B",
+      "kind": "proof",
+      "domain": "Arbitrary root rotation, all-role refresh, export/store/restore/crash and clock high-water histories.",
+      "required_result": "Actual trusted roots, role versions, references and clock high-water evolve coherently without rollback/equivocation under the storage and bootstrap-anchor contracts.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_tuf_rotation_refresh_recovery_is_monotone"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-crypto/src/tuf.rs",
+          "symbol": "update_root"
+        },
+        {
+          "path": "crates/enclave-crypto/src/tuf.rs",
+          "symbol": "restore"
+        }
+      ],
+      "positive_case": "A multi-step root rotation followed by refresh, crash and valid restore.",
+      "semantic_mutation_to_reject": "Restore a stale trusted state or adopt new-root metadata before both rotation thresholds hold.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-crypto --lib tuf::tests",
+        "cargo test --locked -p enclave-crypto --test tuf_interop"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Duplicate signer, key-ID/role confusion or altered reference.",
+        "Stale restored root/version/clock state."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-09A",
+      "kind": "proof",
+      "domain": "All actual journal records and gateway frame summaries with sequence/epoch/hash encoding, plus an independent authenticated head anchor.",
+      "required_result": "Accepted replay identifies the authenticated ordered contents or exposes a declared hash/authentication failure; gateway summaries bind to verified frames and per-chain order.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_authenticated_record_replay_binds_contents"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/audit.rs",
+          "symbol": "verify_journal"
+        },
+        {
+          "path": "services/ledger-gateway/src/ledger.rs",
+          "symbol": "Ledger"
+        }
+      ],
+      "positive_case": "A valid anchored journal and an authenticated ordered gateway frame chain.",
+      "semantic_mutation_to_reject": "Replace the independent anchor with a head saved beside the attacker-rewritable journal.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib audit::tests",
+        "cargo test --locked -p ledger-gateway --test f92_replay_and_order"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Anchored tail deletion or changed record/frame contents.",
+        "Second writer or operation after ambiguous durable failure."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-09B",
+      "kind": "proof",
+      "domain": "Arbitrary supported write/short-write/sync/rename/lock/ack/crash/reopen histories, including separate processes and storage errors.",
+      "required_result": "Derive acknowledged-prefix persistence and exclusive-writer ordering from actual calls and the explicit filesystem/lock contract, including failure states after partially successful I/O.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_acknowledgment_implies_durable_prefix"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/audit.rs",
+          "symbol": "verify_journal"
+        },
+        {
+          "path": "services/ledger-gateway/src/ledger.rs",
+          "symbol": "Ledger"
+        }
+      ],
+      "positive_case": "Two process lock contention followed by successful reopen and append.",
+      "semantic_mutation_to_reject": "Acknowledge before sync or continue using stale in-memory state after an ambiguous durable write failure.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib audit::tests",
+        "cargo test --locked -p ledger-gateway --test f92_replay_and_order"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Anchored tail deletion or changed record/frame contents.",
+        "Second writer or operation after ambiguous durable failure."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-10A",
+      "kind": "proof",
+      "domain": "All resolve/install/cache/stream/stage/publication paths with authenticated metadata, actual file descriptors and effective profile.",
+      "required_result": "Published bytes match exact signed digest/length and required companions before visibility; main and companion objects plus host profile all refine the publication semantics.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_visible_artifact_matches_authenticated_bundle"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-swarm-syncd/src/admission.rs",
+          "symbol": "resolve"
+        },
+        {
+          "path": "crates/enclave-swarm-syncd/src/cas.rs",
+          "symbol": "open_readonly"
+        }
+      ],
+      "positive_case": "A signed complete bundle installs and an authorized unchanged cache hit succeeds.",
+      "semantic_mutation_to_reject": "Validate a pathname then publish a replaced file or skip effective profile checks on cache hit.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-swarm-syncd --test admission",
+        "cargo test --locked -p enclave-swarm-syncd --lib"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Replaced descriptor bytes or wrong companion/profile floor.",
+        "Mixed revoked metadata snapshots or unauthorized deletion."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-10B",
+      "kind": "proof",
+      "domain": "Arbitrary staging/install/delete/crash histories interleaved with metadata changes, revocation and acknowledgments.",
+      "required_result": "Every publication/install has a single declared authorization point with coherent main/companion/profile state; stale revocation cannot authorize a later operation and deletion requires authenticated acknowledgment.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_bundle_publication_uses_one_authorization_snapshot"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-swarm-syncd/src/admission.rs",
+          "symbol": "resolve"
+        },
+        {
+          "path": "crates/enclave-swarm-syncd/src/cas.rs",
+          "symbol": "open_readonly"
+        }
+      ],
+      "positive_case": "Publication on an unchanged valid snapshot and crash recovery of a complete bundle.",
+      "semantic_mutation_to_reject": "Publish companion files from mixed metadata generations or infer bundle atomicity from one rename.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-swarm-syncd --test admission",
+        "cargo test --locked -p enclave-swarm-syncd --lib"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Replaced descriptor bytes or wrong companion/profile floor.",
+        "Mixed revoked metadata snapshots or unauthorized deletion."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-11A",
+      "kind": "proof",
+      "domain": "Arbitrary asynchronous output/cancel/restart/quarantine histories with finite machine generation counters and explicit publish linearization.",
+      "required_result": "Every governed output checks current valid generation at its final visibility point; stale callbacks/queues cannot publish and counter exhaustion fails closed.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_stale_generation_cannot_publish"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/flow_fsm.rs",
+          "symbol": "FlowGate"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/entry.rs",
+          "symbol": "svc_wipe"
+        }
+      ],
+      "positive_case": "A current-generation result is published and a cancelled old result is refused.",
+      "semantic_mutation_to_reject": "Check generation only before computation, leaving enqueue/send after cancellation unchecked.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --lib flow_fsm::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "A stale queued callback after cancellation.",
+        "Generation exhaustion or in-flight work after logical wipe."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-11B",
+      "kind": "proof",
+      "domain": "All received supported lifecycle events and subsequent callbacks/heap/lease operations under explicit delivery/cleanup contracts.",
+      "required_result": "Actual registered handlers invalidate generations and access consistently; later callbacks cannot restore access. Logical cleanup is separate from OS delivery, physical wipe and wipe timing.",
+      "proposed_theorems": [
+        "Enclave.Crux.received_lifecycle_event_invalidates_outputs_and_access"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/flow_fsm.rs",
+          "symbol": "FlowGate"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/entry.rs",
+          "symbol": "svc_wipe"
+        }
+      ],
+      "positive_case": "Lock/sleep handler invalidation followed by successful fresh authorized work.",
+      "semantic_mutation_to_reject": "Wipe data while leaving queued output or a reusable lease generation valid.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --lib flow_fsm::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "A stale queued callback after cancellation.",
+        "Generation exhaustion or in-flight work after logical wipe."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-12A",
+      "kind": "proof",
+      "domain": "All profile/factor-matrix cases and actual evidence, nonce, intent/session/key bindings, retries, cancellation and restart histories.",
+      "required_result": "Release follows the required ceremony order and matrix; evidence is authenticated, bound to the exact request and single-use across the declared durable/epoch replay boundary.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_ceremony_release_has_ordered_unique_evidence"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-custody-vaultd/src/ceremony.rs",
+          "symbol": "CeremonyEngine"
+        },
+        {
+          "path": "crates/enclave-custody-vaultd/src/lease.rs",
+          "symbol": "is_valid"
+        }
+      ],
+      "positive_case": "Each supported valid ceremony, including the explicit L1 A4 substitution.",
+      "semantic_mutation_to_reject": "Reuse a completed nonce after restart or accept a correct factor for a different intent/key.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-custody-vaultd --lib lease::tests",
+        "cargo test --locked -p enclave-custody-vaultd --test factor_matrix --test chained_ceremony"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Wrong factor order, reused nonce or changed intent/key.",
+        "Lease expiry equality, wrong scope or post-lock reuse."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-12B",
+      "kind": "proof",
+      "domain": "Actual 15-minute saturating u64 leases scoped by caller SPIFFE identity, namespace and Biscuit root, with lifecycle/boot/clock histories.",
+      "required_result": "Only a valid scoped ceremony may grant a lease; use requires the exact scope and now<expiry, and lock/sleep/restart/revocation invalidate applicable leases. Derive actual caller behavior.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_lease_use_is_scoped_unexpired_and_unrevoked"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-custody-vaultd/src/ceremony.rs",
+          "symbol": "CeremonyEngine"
+        },
+        {
+          "path": "crates/enclave-custody-vaultd/src/lease.rs",
+          "symbol": "is_valid"
+        }
+      ],
+      "positive_case": "Permitted A2 lease reuse before expiry in the same scope.",
+      "semantic_mutation_to_reject": "Use a lease at exact expiry, under a different root, or after a lifecycle wipe.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-custody-vaultd --lib lease::tests",
+        "cargo test --locked -p enclave-custody-vaultd --test factor_matrix --test chained_ceremony"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Wrong factor order, reused nonce or changed intent/key.",
+        "Lease expiry equality, wrong scope or post-lock reuse."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-12C",
+      "kind": "native",
+      "domain": "Authorized identified macOS host/devices, actual release feature configuration, provisioned credentials and documented lifecycle actions.",
+      "required_result": "Collect real SEP/biometric/FIDO/HID binding and lifecycle evidence with restoration; classify unsupported VM/device cases as blocked rather than passed.",
+      "proposed_theorems": [],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-custody-vaultd/src/ceremony.rs",
+          "symbol": "CeremonyEngine"
+        },
+        {
+          "path": "crates/enclave-custody-vaultd/src/lease.rs",
+          "symbol": "is_valid"
+        }
+      ],
+      "positive_case": "A real authorized factor ceremony succeeds on the identified device.",
+      "semantic_mutation_to_reject": "Attempt wrong intent, unavailable required hardware or simulated authenticator on the production path.",
+      "existing_regression_commands": [],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "native_runbook": "macme.md; scripts/validate-custody-hardware.sh",
+      "negative_cases": [
+        "Wrong factor order, reused nonce or changed intent/key.",
+        "Lease expiry equality, wrong scope or post-lock reuse."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-13A",
+      "kind": "proof",
+      "domain": "Arbitrary per-epoch I/R/T log and signature histories including partial writes, sync failures, reopen and the reviewed legacy boundary.",
+      "required_result": "A returned nonrelease signature has a durable terminal reservation and cannot coexist with later release in the corresponding correct registry; malformed/ambiguous recovery fails closed.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_durable_nonrelease_signature_is_terminal"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/egress.rs",
+          "symbol": "reserve_nonrelease"
+        },
+        {
+          "path": "crates/enclave-core/src/egress.rs",
+          "symbol": "released"
+        }
+      ],
+      "positive_case": "A valid issued slot reserves, signs and remains terminal after reopen.",
+      "semantic_mutation_to_reject": "Return a signature before its reservation is durably committed or continue after a failed partial append.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib egress::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Released slot requesting nonrelease signature.",
+        "Mismatched epochs, one missing correct attestor or partial durable append."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-13B",
+      "kind": "proof",
+      "domain": "Arbitrary interleavings of two independent actual services with authenticated matching slot/epoch requests and stated compromise model.",
+      "required_result": "Every governed release traverses a covered correct attestor; matching joint terminal reservations exclude any release admitted by that service protocol. Do not constrain arbitrary compromised-process actions by local invariants.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_joint_attestors_mediate_each_governed_release"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/egress.rs",
+          "symbol": "reserve_nonrelease"
+        },
+        {
+          "path": "crates/enclave-core/src/egress.rs",
+          "symbol": "released"
+        }
+      ],
+      "positive_case": "Two independent services authorize a valid governed release.",
+      "semantic_mutation_to_reject": "Bypass either final release gate or combine equal slot numbers from different epochs.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib egress::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Released slot requesting nonrelease signature.",
+        "Mismatched epochs, one missing correct attestor or partial durable append."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-14A",
+      "kind": "proof",
+      "domain": "All supported i64/u64 price, key, bucket, window, persistence and restore operations and profile-specific caps.",
+      "required_result": "Derive complete source-to-rolling/accounting simulation, all-entity atomicity and fail-closed output on persistence error; preserve the existing exact price and bit-vector results.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_qif_machine_trace_refines_exact_settlement"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/qif.rs",
+          "symbol": "millibits_for_outcomes"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/pdp.rs",
+          "symbol": "declassify_enum"
+        }
+      ],
+      "positive_case": "Valid chronological restore and affordable charge across resolved entity keys.",
+      "semantic_mutation_to_reject": "Use unchecked clock arithmetic or charge requested rather than resolved entity keys.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib qif::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Extra distinguishable unpaid failure or retry.",
+        "Wrong entity, insufficient pool cap or missing joint reservation."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-14B",
+      "kind": "proof",
+      "domain": "All visible classification values, paid/coalesced failures, retries, cancellations and metadata in the published backend/OS observation model.",
+      "required_result": "Every distinct observable outcome belongs to the actual charged K+1 alphabet, with no unpaid extra error/cancellation channel; define conditioning and adaptivity explicitly.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_observation_alphabet_is_fully_charged"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/qif.rs",
+          "symbol": "millibits_for_outcomes"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/pdp.rs",
+          "symbol": "declassify_enum"
+        }
+      ],
+      "positive_case": "A valid value and one coalesced paid failure share the declared finite alphabet.",
+      "semantic_mutation_to_reject": "Return distinguishable backend exception text or a free error after a partially completed settlement.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib qif::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Extra distinguishable unpaid failure or retry.",
+        "Wrong entity, insufficient pool cap or missing joint reservation."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-14C",
+      "kind": "proof",
+      "domain": "Arbitrary admitted adaptive/delegated two-service histories in every declared rolling window, with normalized distributions and explicit observations.",
+      "required_result": "Derive paid admissible traces from native mediation and settlement, then compose the model Bayes-vulnerability bound at the actual applicable cap; no premise assumes the desired paid history.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_two_attestor_trace_satisfies_adaptive_bayes_bound"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/qif.rs",
+          "symbol": "millibits_for_outcomes"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/pdp.rs",
+          "symbol": "declassify_enum"
+        }
+      ],
+      "positive_case": "Nontrivial adaptive outputs under joint reservations remain within their entity/window budget.",
+      "semantic_mutation_to_reject": "Release after only one attestor reserves or retry an observable failure without a corresponding charge.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib qif::tests",
+        "cargo test --locked -p enclave-agent-runtime --test service_boundary"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Extra distinguishable unpaid failure or retry.",
+        "Wrong entity, insufficient pool cap or missing joint reservation."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-15A",
+      "kind": "proof",
+      "domain": "All DAG nodes/parents/content hashes and authenticated endorsements scoped to node, epoch and sanitizer policy.",
+      "required_result": "Accepted endorsement identifies the exact content and parents under authorized integrity policy; it cannot be transferred to changed data or imply confidentiality declassification.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_dag_endorsement_binds_content_and_authority"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/context_dag.rs",
+          "symbol": "sanitize_node"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/context_dag.rs",
+          "symbol": "add_node"
+        }
+      ],
+      "positive_case": "A correctly bound endorsement changes only the authorized integrity property.",
+      "semantic_mutation_to_reject": "Reuse endorsement after replacing content_hash or use a generic sanitized flag as authority.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --lib context_dag::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Forged/misbound sanitizer endorsement.",
+        "Mutation leaving invalid descendants or confidential-label inputs unaccounted."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-15B",
+      "kind": "proof",
+      "domain": "Arbitrary actual add/sanitize/mutate histories with descendants, cached provenance, checked IDs and declared integrity/confidentiality rules.",
+      "required_result": "Derive graph acyclicity/parent validity and authorized taint behavior after mutation, and prove the relevant supported sanitizer property rather than assuming a signature makes all transforms safe.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_sanitize_mutation_preserves_graph_policy"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-agent-runtime/src/context_dag.rs",
+          "symbol": "sanitize_node"
+        },
+        {
+          "path": "crates/enclave-agent-runtime/src/context_dag.rs",
+          "symbol": "add_node"
+        }
+      ],
+      "positive_case": "A valid sanitize operation with descendants preserves the specified provenance relation.",
+      "semantic_mutation_to_reject": "Change a parent node label/content without invalidating cached descendant provenance.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-agent-runtime --lib context_dag::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Forged/misbound sanitizer endorsement.",
+        "Mutation leaving invalid descendants or confidential-label inputs unaccounted."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-16A",
+      "kind": "proof",
+      "domain": "Every admitted ArgSchema with depth<=4 and <=4096 DFA states, canonical fixed-order JSON, enum escapes, booleans and 1..19-digit unsigned values.",
+      "required_result": "Every admitted compiled automaton is bound to a checked certificate or proved compiler construction and recognizes exactly its published schema language including zero padding.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_schema_certificate_matches_all_admitted_schemas"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-model-runnerd/src/dfa.rs",
+          "symbol": "Trellis"
+        },
+        {
+          "path": "crates/enclave-core/src/pii.rs",
+          "symbol": "classify"
+        }
+      ],
+      "positive_case": "Nested objects, escaped enum values, booleans, bounded UInt and valid zero padding.",
+      "semantic_mutation_to_reject": "Check a certificate for a different transition table or silently drop an ambiguous enum/schema branch.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-model-runnerd --lib dfa::tests",
+        "cargo test --locked -p enclave-core --lib pii::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Compiler/certificate table substitution or impossible masked completion.",
+        "Invalid span boundaries, missing declared PII class or unsafe overlap."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-16B",
+      "kind": "proof",
+      "domain": "All supported DFAs, partially masked byte arrays and trellis build/commit/update states, including empty feasible sets and budget limits.",
+      "required_result": "A byte is allowed exactly when some accepted completion extends the fixed mask and chooses that byte; actual updates/sampling preserve feasibility and the checked budget.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_trellis_allowed_iff_accepted_completion"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-model-runnerd/src/dfa.rs",
+          "symbol": "Trellis"
+        },
+        {
+          "path": "crates/enclave-core/src/pii.rs",
+          "symbol": "classify"
+        }
+      ],
+      "positive_case": "A singleton feasible completion and a mask allowing several real completions.",
+      "semantic_mutation_to_reject": "Use only forward reachability or stale backward reachability after a committed byte.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-model-runnerd --lib dfa::tests",
+        "cargo test --locked -p enclave-core --lib pii::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Compiler/certificate table substitution or impossible masked completion.",
+        "Invalid span boundaries, missing declared PII class or unsafe overlap."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-16C",
+      "kind": "proof",
+      "domain": "All supported Unicode strings/byte chunkings and all seven PiiKind cases; Phi and Name require authenticated schema declarations, not nonexistent universal detectors.",
+      "required_result": "Prove the declared regex/checksum/span/precedence/streaming and redaction properties for actual detectors; distinguish C4 erasure from C3 reversible tokenization and define unsupported invalid-byte behavior.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_pii_spans_and_redaction_match_published_detectors"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-model-runnerd/src/dfa.rs",
+          "symbol": "Trellis"
+        },
+        {
+          "path": "crates/enclave-core/src/pii.rs",
+          "symbol": "classify"
+        }
+      ],
+      "positive_case": "Each detector and schema-declared Phi/Name, multibyte surroundings and non-PII controls.",
+      "semantic_mutation_to_reject": "Shift a byte span into a UTF-8 continuation or leave part of an overlapping confidential span unredacted.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-model-runnerd --lib dfa::tests",
+        "cargo test --locked -p enclave-core --lib pii::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Compiler/certificate table substitution or impossible masked completion.",
+        "Invalid span boundaries, missing declared PII class or unsafe overlap."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-17A",
+      "kind": "proof",
+      "domain": "All frame-buffer acquisition/partial-read/error/drop paths and machine usize counters under the published process termination boundary.",
+      "required_result": "Actual Charged ownership charges each live buffer once and releases exactly its charge at most once; checked acquisition cannot overflow and no path underflows or leaks accounting.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_frame_guard_accounts_exactly_once"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/ipc.rs",
+          "symbol": "Charged"
+        },
+        {
+          "path": "crates/enclave-core/src/ipc.rs",
+          "symbol": "read_frame_limited"
+        }
+      ],
+      "positive_case": "A valid frame and an error after allocation both release exactly their own charge.",
+      "semantic_mutation_to_reject": "Release a guard twice or forget accounting on an early return after charging.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib ipc::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Overflow/underflow/double-drop accounting or over-cap race.",
+        "Forged peer identity, oversized frame or drip deadline extension."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-17B",
+      "kind": "proof",
+      "domain": "All supported interleavings of SeqCst CAS charge/release, connection and per-UID bookkeeping, including failed acquisitions.",
+      "required_result": "Derive a sequential resource history from actual synchronization with global/per-UID limits and exact live-buffer accounting; identify each linearization point.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_ipc_concurrent_history_linearizes"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/ipc.rs",
+          "symbol": "Charged"
+        },
+        {
+          "path": "crates/enclave-core/src/ipc.rs",
+          "symbol": "read_frame_limited"
+        }
+      ],
+      "positive_case": "Concurrent accepted frames below the cap and a deterministic over-cap refusal.",
+      "semantic_mutation_to_reject": "Replace checked CAS with load-plus-store or mutate per-UID counts outside the lock.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib ipc::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Overflow/underflow/double-drop accounting or over-cap race.",
+        "Forged peer identity, oversized frame or drip deadline extension."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-17C",
+      "kind": "proof",
+      "domain": "All admitted frame bytes/chunks/EOF/descriptors, authenticated peer credentials and supported machine Instant/deadline conversions.",
+      "required_result": "The admitted request retains peer/code identity, size and one absolute deadline through all reads; caller headers cannot replace OS credentials and malformed framing fails closed.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_ipc_identity_and_absolute_frame_deadline_bind"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-core/src/ipc.rs",
+          "symbol": "Charged"
+        },
+        {
+          "path": "crates/enclave-core/src/ipc.rs",
+          "symbol": "read_frame_limited"
+        }
+      ],
+      "positive_case": "A split valid frame and authenticated permitted peer.",
+      "semantic_mutation_to_reject": "Reset timeout after each chunk or trust a caller-provided UID/channel binding.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-core --lib ipc::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Overflow/underflow/double-drop accounting or over-cap race.",
+        "Forged peer identity, oversized frame or drip deadline extension."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-18A",
+      "kind": "proof",
+      "domain": "All supported key byte lengths, cohort sizes, ordered/padded trees, native index loops and canonical digest encodings.",
+      "required_result": "Actual construction and verification refine the existing domain-separated size/position theorem or expose the explicit corresponding hash collision; prove admissible u32 framing casts and checked width arithmetic.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_cohort_opening_binds_size_and_position_or_collision"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/cohort.rs",
+          "symbol": "verify_membership"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/cohort.rs",
+          "symbol": "commit_cohort_size_to_root"
+        }
+      ],
+      "positive_case": "A real enrolled member in a non-power-of-two cohort and its exact index.",
+      "semantic_mutation_to_reject": "Reduce an out-of-range claimed index modulo tree width or truncate a key length cast.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-zk-auditor --lib cohort::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Wrong exact index/size, duplicate enrolled pair or padding member.",
+        "Unregistered key or transcript-only root claim."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-18B",
+      "kind": "proof",
+      "domain": "All authenticated cohort roots/sizes and constrained key-pair openings for the actual event identity, independent of final engine wiring.",
+      "required_result": "The composed membership subrelation binds an authorized enrolled pair, root, size and index to the same authenticated epoch event; expose this theorem for 19H integration.",
+      "proposed_theorems": [
+        "Enclave.Crux.enrolled_membership_composes_with_epoch_event"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/cohort.rs",
+          "symbol": "verify_membership"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/cohort.rs",
+          "symbol": "commit_cohort_size_to_root"
+        }
+      ],
+      "positive_case": "A valid enrolled event satisfies the composed subrelation.",
+      "semantic_mutation_to_reject": "Accept a transcript-bound caller root without constraining the event membership path.",
+      "existing_regression_commands": [
+        "cargo test --locked -p enclave-zk-auditor --lib cohort::tests"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Wrong exact index/size, duplicate enrolled pair or padding member.",
+        "Unregistered key or transcript-only root claim."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "integration_boundary": "Local membership/event subrelation closes here; final prover/verifier wiring and final-proof regressions close in dependent L4G-19H."
+    },
+    {
+      "id": "L4G-19A",
+      "kind": "design",
+      "domain": "Every public/witness field in the proposed full epoch relation, all event encodings, authorities, domains, field representations and cross-chip interfaces.",
+      "required_result": "Deliver independent schemas/equations, accepted honest witnesses and rejected attack witnesses; map each claimed root to explicit constraints and freeze signature/MAC authority semantics.",
+      "proposed_theorems": [],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "A nonempty valid full event relation with real bound inputs.",
+      "semantic_mutation_to_reject": "Design a root as transcript-only data or allow an unconstrained private MAC key to establish enrollment.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-19B",
+      "kind": "proof",
+      "domain": "All active/padding rows, field inputs and message domains under the exact real Poseidon2 parameters and encoding.",
+      "required_result": "Extract actual constraints and prove satisfying traces compute the independent full permutation/absorption/output relation, and honest native witnesses satisfy them.",
+      "proposed_theorems": [
+        "Enclave.Crux.actual_poseidon_constraints_iff_native_hash_relation"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "Independent native sponge/permutation vectors with multiple absorption blocks.",
+      "semantic_mutation_to_reject": "Alter an output limb, round constant, absorption equation or linear layer while preserving auxiliary squares.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-19C",
+      "kind": "proof",
+      "domain": "All actual Merkle rows, indices/heights/size encodings and hash-chip interfaces under 19B.",
+      "required_result": "Prove actual constraints and cross-chip equalities establish ordered domain-separated parent hashing to the authenticated root and compose exact size/index binding.",
+      "proposed_theorems": [
+        "Enclave.Crux.actual_merkle_constraints_bind_authenticated_opening"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "Valid ordered member path including non-power-of-two padding rules.",
+      "semantic_mutation_to_reject": "Leave one parent/root limb or direction/position relation unconstrained.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-19D",
+      "kind": "proof",
+      "domain": "All message/key/tag/signature rows for the construction frozen by 19A and its registered authority relation.",
+      "required_result": "Satisfying traces implement the actual signature/MAC verification and registration relation, and authorized honest witnesses satisfy them; unforgeability is a separately disclosed primitive boundary.",
+      "proposed_theorems": [
+        "Enclave.Crux.actual_authentication_constraints_bind_registered_issuer"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "Independently generated authorized event/signature or approved registered MAC.",
+      "semantic_mutation_to_reject": "Choose an arbitrary witness key or tag without constraining it to registered authority.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-19E",
+      "kind": "proof",
+      "domain": "All authenticated indexed-tree leaf/pointer/interval/root pre/post witnesses and bounded field/integer comparisons.",
+      "required_result": "Derive genuine nonmembership and ordered unique insertion/update from actual hash paths and no-wrap range proofs, with event/nullifier binding and honest witness completeness.",
+      "proposed_theorems": [
+        "Enclave.Crux.actual_imt_constraints_refine_authenticated_update"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "A valid insert with authenticated interval neighbors and updated root.",
+      "semantic_mutation_to_reject": "Forge neighbors/next pointers or satisfy a comparison through field wrap.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-19F",
+      "kind": "proof",
+      "domain": "All byte/state/chunk/padding rows for the published DFA language and its detector-specific relation.",
+      "required_result": "Constrain byte ranges/classes, every transition, rejection and continuity; satisfying traces implement the stated scanner and honest admissible traces satisfy constraints.",
+      "proposed_theorems": [
+        "Enclave.Crux.actual_dfa_constraints_match_stream_language"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "A clean multi-chunk stream plus a correctly rejected defined-language pattern.",
+      "semantic_mutation_to_reject": "Set digit/reject flags independently of the byte/next-state relation.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-19G",
+      "kind": "proof",
+      "domain": "All frozen primary trace/table inputs, multiplicities, postcommit extension challenges and auxiliary traces.",
+      "required_result": "Prove the intended permutation/lookup relation except a quantified bad-challenge event, with exact pole/degree/multiplicity bounds and actual transcript phase order; no precommit adaptive table choice.",
+      "proposed_theorems": [
+        "Enclave.Crux.postcommit_lookup_failure_probability_is_bounded"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "Honest shuffled multisets with duplicates of the correct multiplicities.",
+      "semantic_mutation_to_reject": "Sample beta before committing primary columns or omit first/last terms.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-19H",
+      "kind": "proof",
+      "domain": "All actual prover/verifier public inputs, witness chips, lookups and both frozen engine configurations; syntactic byte-to-field admission is explicit.",
+      "required_result": "Derive the full independent event relation, actual accounting and authenticated journal/fleet/nullifier/QIF roots from extracted constraints and real integrated chip calls. This is constraint implication, not yet probabilistic proof acceptance soundness.",
+      "proposed_theorems": [
+        "Enclave.Crux.actual_epoch_constraints_imply_full_event_relation"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "An honest final proof plus a complete satisfying constrained event witness.",
+      "semantic_mutation_to_reject": "Omit a chip or leave a root/byte-to-field encoding relation unbound while still absorbing it into the transcript.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-19I",
+      "kind": "proof",
+      "domain": "All supported frozen engine parameter sets, adversarial provers, verifier randomness/transcript and false independent event statements.",
+      "required_result": "Derive a kernel-checked quantitative acceptance bound by composing real FRI, lookup, commitment and Fiat-Shamir terms; conditions name real crypto assumptions instead of postulating the desired soundness.",
+      "proposed_theorems": [
+        "Enclave.Crux.actual_stark_false_relation_acceptance_bound"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/air.rs",
+          "symbol": "EpochAir"
+        },
+        {
+          "path": "crates/enclave-zk-auditor/src/zk/engine.rs",
+          "symbol": "EpochStatement"
+        }
+      ],
+      "positive_case": "Honest proving/verifying completeness for the same frozen configurations.",
+      "semantic_mutation_to_reject": "Replace probabilistic soundness with degree-field halving or omit one failure-probability term.",
+      "existing_regression_commands": [
+        "python3 scripts/extract-epoch-air.py",
+        "python3 tools/zk-audit/audit_chips.py --output /tmp/lean4-aux-air-audit.json",
+        "python3 -m unittest discover -s tools/zk-audit/tests -v",
+        "cargo test --locked -p enclave-zk-auditor --test air_range --test budget_width --test chips --test proof_scope"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "baseline_expected_result": "Auxiliary audit currently exits 1 with five concrete gap witnesses; preserve vulnerable controls and track repaired chips separately. Existing EpochAir tests may pass without the new objective.",
+      "negative_cases": [
+        "Each actual auxiliary equal-input/different-output witness.",
+        "Forged root, unregistered key, bad lookup multiplicity or precommit challenge."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate.",
+      "expected_auxiliary_audit_behavior": "Exit 1 while any current chip remains vulnerable; per-chip repaired witnesses reject. Do not relabel the whole audit successful before all required relations and controls are checked."
+    },
+    {
+      "id": "L4G-20A",
+      "kind": "proof",
+      "domain": "All supported rendered PF rules/macros/anchors and real group/interface/address-family mappings, including both LLM and CAS/FUSE anchors.",
+      "required_result": "Interpret actual grammar/evaluation order and anchor installation so rules denote the independently specified policy; configuration inputs and destination address are not erased.",
+      "proposed_theorems": [
+        "Enclave.Crux.native_pf_rendered_anchors_denote_published_policy"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/mcp-enclave/src/pf.rs",
+          "symbol": "render_llm_isolation_rules"
+        },
+        {
+          "path": "crates/mcp-enclave/src/pf.rs",
+          "symbol": "render_cas_swarm_rules"
+        }
+      ],
+      "positive_case": "Permitted LLM loopback TCP and separately permitted CAS/FUSE cases.",
+      "semantic_mutation_to_reject": "Check only renderer string equality or omit the CAS anchor and its UID-specific FUSE restrictions.",
+      "existing_regression_commands": [
+        "cargo test --locked -p mcp-enclave --test pf",
+        "python3 scripts/check-formal-correspondence.py"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Nonloopback destination, prohibited FUSE UID or missing anchor.",
+        "Wrong flow tuple/sequence or stale state after a required revocation."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-20B",
+      "kind": "proof",
+      "domain": "All supported flow keys, direction, TCP flags/sequences/windows, state expiry and policy-reload histories under an explicit kernel semantic contract.",
+      "required_result": "State creation/use preserves the published policy with finite sequence arithmetic and exact reload semantics; declare existing-state retention/revalidation rather than assuming reload revokes states.",
+      "proposed_theorems": [
+        "Enclave.Crux.supported_pf_state_cannot_bypass_flow_policy"
+      ],
+      "source_symbols": [
+        {
+          "path": "crates/mcp-enclave/src/pf.rs",
+          "symbol": "render_llm_isolation_rules"
+        },
+        {
+          "path": "crates/mcp-enclave/src/pf.rs",
+          "symbol": "render_cas_swarm_rules"
+        }
+      ],
+      "positive_case": "Valid TCP return traffic on an authorized established flow.",
+      "semantic_mutation_to_reject": "Authorize a new tuple using an established Boolean or retain prohibited old state after a policy that requires revocation.",
+      "existing_regression_commands": [
+        "cargo test --locked -p mcp-enclave --test pf",
+        "python3 scripts/check-formal-correspondence.py"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Nonloopback destination, prohibited FUSE UID or missing anchor.",
+        "Wrong flow tuple/sequence or stale state after a required revocation."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-20C",
+      "kind": "native",
+      "domain": "Authorized identified Mac host/VM, isolated anchor/routing scope, real group/UID identities and restoration baseline.",
+      "required_result": "Collect loaded-rule/state/packet evidence for permitted and denied IPv4/IPv6 cases under both anchors, including existing-state/reload behavior and complete cleanup.",
+      "proposed_theorems": [],
+      "source_symbols": [
+        {
+          "path": "crates/mcp-enclave/src/pf.rs",
+          "symbol": "render_llm_isolation_rules"
+        },
+        {
+          "path": "crates/mcp-enclave/src/pf.rs",
+          "symbol": "render_cas_swarm_rules"
+        }
+      ],
+      "positive_case": "Observed allowed loopback/CAS traffic and preserved unrelated host networking.",
+      "semantic_mutation_to_reject": "Observe forbidden egress or a stale state bypass after a required policy transition.",
+      "existing_regression_commands": [],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "native_runbook": "macme.md; native PF cases and restoration",
+      "negative_cases": [
+        "Nonloopback destination, prohibited FUSE UID or missing anchor.",
+        "Wrong flow tuple/sequence or stale state after a required revocation."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-21A",
+      "kind": "audit",
+      "domain": "Final pinned source/contracts/definitions, all original-area obligations, tests, immutable evidence and documented external dependencies.",
+      "required_result": "Rebuild and audit every required theorem/import/dependency, verify exact source provenance and run actual relevant suites with counts and mutation controls; unresolved obligations prevent parent closure.",
+      "proposed_theorems": [],
+      "source_symbols": [
+        {
+          "path": "scripts/check-lean.py",
+          "symbol": "REQUIRED_THEOREMS"
+        },
+        {
+          "path": "scripts/extract-epoch-air.py",
+          "symbol": "EpochAir"
+        }
+      ],
+      "positive_case": "Final valid source and complete relevant tests reproduce from a clean environment.",
+      "semantic_mutation_to_reject": "Accept stale .olean output, zero matched tests, a weakened definition or a changed source tree under old provenance.",
+      "existing_regression_commands": [
+        "python3 scripts/check-lean.py",
+        "python3 -m unittest discover -s scripts/tests -p test_lean_gate.py",
+        "python3 scripts/check-formal-correspondence.py",
+        "python3 scripts/check-protocol-correspondence.py",
+        "python3 scripts/extract-epoch-air.py"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Missing original-area obligation or stale final provenance.",
+        "Model-only closure, fake theorem or unsupported native pass."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    },
+    {
+      "id": "L4G-21B",
+      "kind": "audit",
+      "domain": "Every original objective, implementation caller, independent relation, primitive assumption and pass-1 artifact at the final source state.",
+      "required_result": "Perform and record the semantic/end-to-end review, resolve findings and populate the full closure matrix without treating model counts or conditional hardware contracts as product verification.",
+      "proposed_theorems": [],
+      "source_symbols": [
+        {
+          "path": "scripts/check-lean.py",
+          "symbol": "REQUIRED_THEOREMS"
+        },
+        {
+          "path": "scripts/extract-epoch-air.py",
+          "symbol": "EpochAir"
+        }
+      ],
+      "positive_case": "Each claimed CLOSED row has all required distinct evidence levels and honest reviewer attribution.",
+      "semantic_mutation_to_reject": "Close an area from a model-only theorem, unused circuit chip, absent native evidence or an assumed conclusion.",
+      "existing_regression_commands": [
+        "python3 scripts/check-lean.py",
+        "python3 -m unittest discover -s scripts/tests -p test_lean_gate.py",
+        "python3 scripts/check-formal-correspondence.py",
+        "python3 scripts/check-protocol-correspondence.py",
+        "python3 scripts/extract-epoch-air.py"
+      ],
+      "command_status": "NOT RUN in documentation audit; future result requires real counts and new objective-specific tests.",
+      "required_outputs": [
+        "source or native/review evidence appropriate to kind",
+        "independent contract and applicable Lean declarations",
+        "positive, negative and semantic mutation results",
+        "supporting documentation and defect-ticket assurance",
+        "closure-record.schema.json conforming record"
+      ],
+      "packaging_state": "DESIGN_BACKLOG: no measured reference solution or Harbor validation",
+      "required_review_passes": [
+        "mechanical/contract",
+        "semantic/source"
+      ],
+      "negative_cases": [
+        "Missing original-area obligation or stale final provenance.",
+        "Model-only closure, fake theorem or unsupported native pass."
+      ],
+      "claim_scope": "Only the published supported domain and discharged primitive contracts; parent area closure is separate."
+    }
+  ]
+}

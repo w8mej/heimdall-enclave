@@ -90,6 +90,13 @@ extern "C" {
     fn IORegistryEntryGetParentEntry(entry: u32, plane: *const c_char, parent: *mut u32) -> i32;
     fn IOObjectConformsTo(entry: u32, name: *const c_char) -> i32;
     fn IOObjectRelease(object: u32) -> i32;
+    fn IOServiceMatching(name: *const c_char) -> CFMutableDictionaryRef;
+    fn IOServiceGetMatchingServices(
+        main_port: u32,
+        matching: CFMutableDictionaryRef,
+        iterator: *mut u32,
+    ) -> i32;
+    fn IOIteratorNext(iterator: u32) -> u32;
     fn IOHIDDeviceOpen(d: IOHIDDeviceRef, options: u32) -> IOReturn;
     fn IOHIDDeviceClose(d: IOHIDDeviceRef, options: u32) -> IOReturn;
     fn IOHIDDeviceSetReport(
@@ -666,10 +673,20 @@ fn usb_instance(
     device: IOHIDDeviceRef,
     observation: UsbObservationEpoch,
 ) -> EnclaveResult<SelectedUsbInstance> {
-    // SAFETY: device is retained by the enumeration CFSet during this walk.
-    // IOHIDDeviceGetService is borrowed; each acquired parent is released.
+    // SAFETY: device is retained by the enumeration CFSet during this walk;
+    // IOHIDDeviceGetService is borrowed for it.
+    let service = unsafe { IOHIDDeviceGetService(device) };
+    service_usb_instance(service, observation)
+}
+
+/// [`usb_instance`] from a registry service the caller keeps alive.
+fn service_usb_instance(
+    service: u32,
+    observation: UsbObservationEpoch,
+) -> EnclaveResult<SelectedUsbInstance> {
+    // SAFETY: `service` is borrowed from the caller; each acquired parent is released.
     unsafe {
-        let mut node = IOHIDDeviceGetService(device);
+        let mut node = service;
         if node == 0 {
             fail!(EIO, "FIDO_USB_BINDING_UNAVAILABLE");
         }
@@ -709,6 +726,107 @@ fn usb_instance(
             IOObjectRelease(node);
         }
         fail!(E2BIG, "FIDO_USB_ANCESTRY_LIMIT");
+    }
+}
+
+/// Removal monitoring for a key reached through the console-session relay
+/// (B8). Installed custody may not open IOKit HID devices
+/// (`kIOReturnNotPrivileged`), but it can read the registry. This finds the
+/// FIDO HID services there without opening any, requires that they all belong
+/// to one USB attachment, and binds that attachment, so a removal or a second
+/// key ends the selection exactly as it does for a natively opened key.
+/// Like every selection, this observes an attachment and authenticates
+/// nothing; the relayed key's AAGUID and assertions are checked separately.
+pub(crate) fn bind_sole_fido_attachment() -> EnclaveResult<UsbSelectionGuard> {
+    struct Cf(CFTypeRef);
+    impl Drop for Cf {
+        fn drop(&mut self) {
+            // SAFETY: each wrapped object is owned (+1) and released once.
+            unsafe { CFRelease(self.0) }
+        }
+    }
+    fn cf(p: CFTypeRef) -> EnclaveResult<Cf> {
+        if p.is_null() {
+            fail!(EIO, "IOHID_ALLOCATION");
+        }
+        Ok(Cf(p))
+    }
+    struct Io(u32);
+    impl Drop for Io {
+        fn drop(&mut self) {
+            // SAFETY: each wrapped registry object is owned and released once.
+            unsafe { IOObjectRelease(self.0) };
+        }
+    }
+    // SAFETY: CF objects are null-checked and owned by guards; the matching
+    // dictionary is consumed by IOServiceGetMatchingServices exactly once.
+    unsafe {
+        let properties = cf(CFDictionaryCreateMutable(
+            kCFAllocatorDefault,
+            2,
+            &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks,
+        )
+        .cast())?;
+        let page_key = cf(cfstr("PrimaryUsagePage")?)?;
+        let usage_key = cf(cfstr("PrimaryUsage")?)?;
+        let match_key = cf(cfstr("IOPropertyMatch")?)?;
+        let page = cf(CFNumberCreate(
+            kCFAllocatorDefault,
+            kCFNumberSInt32Type,
+            (&FIDO_USAGE_PAGE as *const i32).cast(),
+        ))?;
+        let usage = cf(CFNumberCreate(
+            kCFAllocatorDefault,
+            kCFNumberSInt32Type,
+            (&FIDO_USAGE as *const i32).cast(),
+        ))?;
+        let props = properties.0 as CFMutableDictionaryRef;
+        CFDictionarySetValue(props, page_key.0, page.0);
+        CFDictionarySetValue(props, usage_key.0, usage.0);
+        let matching = IOServiceMatching(c"IOHIDDevice".as_ptr());
+        if matching.is_null() {
+            fail!(EIO, "IOHID_ALLOCATION");
+        }
+        CFDictionarySetValue(matching, match_key.0, properties.0);
+        let observation = match enclave_core::power::observe_usb_topology() {
+            Ok(observation) => observation,
+            Err(e) => {
+                CFRelease(matching.cast_const());
+                return Err(e);
+            }
+        };
+        let mut raw_iterator = 0u32;
+        if IOServiceGetMatchingServices(0, matching, &mut raw_iterator) != 0 || raw_iterator == 0 {
+            fail!(EIO, "FIDO_USB_BINDING_UNAVAILABLE");
+        }
+        let iterator = Io(raw_iterator);
+        let mut attachments: Vec<SelectedUsbInstance> = Vec::new();
+        for _ in 0..32 {
+            let service = IOIteratorNext(iterator.0);
+            if service == 0 {
+                break;
+            }
+            let service = Io(service);
+            let instance = service_usb_instance(service.0, observation)?;
+            if !attachments.contains(&instance) {
+                attachments.push(instance);
+            }
+        }
+        let extra = IOIteratorNext(iterator.0);
+        if extra != 0 {
+            drop(Io(extra));
+            fail!(E2BIG, "FIDO_DEVICE_LIMIT");
+        }
+        match attachments.len() {
+            0 => fail!(EIO, "NO_FIDO_DEVICE", "no FIDO key is attached"),
+            1 => enclave_core::power::bind_selected_usb_instance(attachments.remove(0)),
+            n => fail!(
+                EACCES,
+                "FIDO_MULTIPLE_MATCHING_DEVICES",
+                "{n} FIDO keys are attached; leave only the enrolled key"
+            ),
+        }
     }
 }
 
@@ -1206,6 +1324,18 @@ impl Drop for MacHidDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "one actual FIDO key attached, depot_HW=1; reads the registry only"]
+    fn physical_registry_binding_finds_the_sole_key_without_opening_it() {
+        assert_eq!(std::env::var("depot_HW").as_deref(), Ok("1"));
+        let guard = bind_sole_fido_attachment().unwrap();
+        assert!(guard.is_current());
+        drop(guard);
+        // Released on drop: the attachment can be bound again.
+        assert!(bind_sole_fido_attachment().unwrap().is_current());
+        println!("B8 RELAY_REGISTRY_BINDING PASS");
+    }
 
     #[test]
     fn location_id_depth() {

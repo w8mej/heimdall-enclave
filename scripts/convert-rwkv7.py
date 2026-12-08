@@ -21,7 +21,6 @@ upstream names) plus metadata:
 
 Usage: convert-rwkv7.py CHECKPOINT.pth VOCAB.txt OUTPUT.safetensors
 """
-
 import ast
 import hashlib
 import io
@@ -47,12 +46,7 @@ class TensorRef:
     """What `_rebuild_tensor_v2` would build, as plain data."""
 
     def __init__(self, storage, offset, size, stride, requires_grad, hooks, *rest):
-        if (
-            not isinstance(storage, Storage)
-            or requires_grad
-            or rest not in ((), (None,))
-            or hooks != {}
-        ):
+        if not isinstance(storage, Storage) or requires_grad or rest not in ((), (None,)) or hooks != {}:
             raise ValueError("unexpected tensor rebuild arguments")
         expected, step = [], 1
         for dim in reversed(size):
@@ -84,11 +78,7 @@ class RestrictedUnpickler(pickle.Unpickler):
 
     def persistent_load(self, pid):
         kind, storage_type, key, location, numel = pid
-        if (
-            kind != "storage"
-            or storage_type is not bf16_storage_tag
-            or location != "cpu"
-        ):
+        if kind != "storage" or storage_type is not bf16_storage_tag or location != "cpu":
             raise pickle.UnpicklingError("refused storage")
         return Storage(str(key), int(numel))
 
@@ -113,9 +103,7 @@ def read_tensors(checkpoint: Path):
         if info.file_size > MAX_PICKLE:
             raise ValueError("pickle too large")
         state = RestrictedUnpickler(io.BytesIO(archive.read(info))).load()
-        if not isinstance(state, dict) or not all(
-            isinstance(v, TensorRef) for v in state.values()
-        ):
+        if not isinstance(state, dict) or not all(isinstance(v, TensorRef) for v in state.values()):
             raise ValueError("expected a flat tensor dict")
         tensors = {}
         for name, ref in state.items():
@@ -154,14 +142,8 @@ def config_from(tensors):
     ffn = tensors["blocks.0.ffn.key.weight"][0][0]
     if heads * head_size != hidden:
         raise ValueError("head geometry")
-    return {
-        "hidden": hidden,
-        "layers": layers,
-        "heads": heads,
-        "head_size": head_size,
-        "ffn": ffn,
-        "vocab": vocab,
-    }
+    return {"hidden": hidden, "layers": layers, "heads": heads, "head_size": head_size,
+            "ffn": ffn, "vocab": vocab}
 
 
 def main():
@@ -180,20 +162,13 @@ def main():
     header, offset = {}, 0
     for name in sorted(tensors):
         shape, raw = tensors[name]
-        header[name] = {
-            "dtype": "BF16",
-            "shape": shape,
-            "data_offsets": [offset, offset + len(raw)],
-        }
+        header[name] = {"dtype": "BF16", "shape": shape, "data_offsets": [offset, offset + len(raw)]}
         offset += len(raw)
     header["__metadata__"] = {
         "enclave_adapter.backend": "mlx_rwkv7_v1",
-        "enclave_adapter.rwkv7.config": json.dumps(
-            config, sort_keys=True, separators=(",", ":")
-        ),
-        "enclave_adapter.tokenizer": json.dumps(
-            {"type": "rwkv_world_trie_v1", "tokens": vocab}, separators=(",", ":")
-        ),
+        "enclave_adapter.rwkv7.config": json.dumps(config, sort_keys=True, separators=(",", ":")),
+        "enclave_adapter.tokenizer": json.dumps({"type": "rwkv_world_trie_v1", "tokens": vocab},
+                                                separators=(",", ":")),
     }
     encoded = json.dumps(header, separators=(",", ":")).encode()
     encoded += b" " * (-len(encoded) % 8)
@@ -202,20 +177,9 @@ def main():
         stream.write(encoded)
         for name in sorted(tensors):
             stream.write(tensors[name][1])
-    print(
-        json.dumps(
-            {
-                "status": "PASS_CONVERTED",
-                "output": str(output),
-                "sha256": sha256(output),
-                "tensors": len(tensors),
-                "config": config,
-                "vocab_tokens": len(vocab),
-                "executed_pickle_code": False,
-            },
-            indent=2,
-        )
-    )
+    print(json.dumps({"status": "PASS_CONVERTED", "output": str(output), "sha256": sha256(output),
+                      "tensors": len(tensors), "config": config, "vocab_tokens": len(vocab),
+                      "executed_pickle_code": False}, indent=2))
 
 
 if __name__ == "__main__":

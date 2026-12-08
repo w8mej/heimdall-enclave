@@ -187,7 +187,7 @@ impl MdsState {
     }
 }
 
-fn decode_cert_str(s: &str) -> EnclaveResult<Vec<u8>> {
+pub(crate) fn decode_cert_str(s: &str) -> EnclaveResult<Vec<u8>> {
     let s = s.trim();
     if s.chars().all(|c| c.is_ascii_hexdigit()) && s.len().is_multiple_of(2) {
         return hex::decode(s).map_err(|e| err!(EINVAL, "HEX_DECODE", "{e}"));

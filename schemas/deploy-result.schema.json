@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://depot.invalid/schemas/deploy-result.schema.json",
   "title": "deploy-result.json",
-  "description": "Standardized execution result schema for depot-enclave deploy (FS-706 §1.2, D-R1).",
+  "description": "Standardized execution result schema for mcp-enclave deploy (FS-706 §1.2, D-R1).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,14 +16,7 @@
   "properties": {
     "verb": {
       "type": "string",
-      "enum": [
-        "preflight",
-        "install",
-        "verify",
-        "hydrate",
-        "healthcheck",
-        "purge"
-      ],
+      "enum": ["preflight", "install", "verify", "hydrate", "healthcheck", "purge"],
       "description": "The deployment verb executed."
     },
     "profile": {
@@ -37,15 +30,7 @@
     },
     "status": {
       "type": "string",
-      "enum": [
-        "ok",
-        "pending",
-        "incomplete",
-        "failed",
-        "unhealthy",
-        "refused",
-        "usage_error"
-      ],
+      "enum": ["ok", "pending", "incomplete", "failed", "unhealthy", "refused", "usage_error"],
       "description": "High-level status classification."
     },
     "summary": {

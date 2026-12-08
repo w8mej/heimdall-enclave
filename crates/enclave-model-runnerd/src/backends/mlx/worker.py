@@ -4,7 +4,6 @@ Only fixed-size float tensor data and one-byte indices arrive on private pipes.
 No model-defined Python, pickle, filesystem model import or arbitrary graph is
 accepted. Framework/prover internals and physical erasure remain separate gates.
 """
-
 import math
 import struct
 import sys
@@ -32,9 +31,7 @@ while True:
         break
     # Perform the actual causal one-hot x weight-matrix product through MLX;
     # results are not obtained by indexing a Python/Rust reference table.
-    one_hot = mx.array(
-        [float(index == request[0]) for index in range(256)], dtype=mx.float32
-    )
+    one_hot = mx.array([float(index == request[0]) for index in range(256)], dtype=mx.float32)
     result = one_hot @ table
     mx.eval(result)
     values = result.tolist()

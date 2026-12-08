@@ -148,7 +148,7 @@ impl Read for RelayReader<'_> {
     fn read(&mut self,out:&mut [u8])->io::Result<usize> {
         if out.is_empty(){return Ok(0);}if self.buffer.position() as usize==self.buffer.get_ref().len() {
             if self.offset==self.total {return Ok(0);}let n=(self.total-self.offset).min(self.cfg.quantum as u64-80) as u32;
-            let bytes=frame(self.cfg,self.namespace,self.root,self.offset,n,self.deadline).map_err(|e|io::Error::new(io::ErrorKind::PermissionDenied,e.to_string()))?;
+            let bytes=frame(self.cfg,self.namespace,self.root,self.offset,n,self.deadline).map_err(super::stream_error::to_io)?;
             self.offset+=n as u64;self.buffer=io::Cursor::new(bytes);
         }self.buffer.read(out)
     }
@@ -175,12 +175,12 @@ pub fn verify_encrypted_streams(tf:&TargetFile,target:&EncryptedTarget,key:&Secr
     let mut key_buffer=io::Cursor::new(Vec::new());let mut key_record=[0u8;namespace::KEY_RECORD_SIZE];
     let tree=BaoTree::new(target.ciphertext_length,crate::bao::block_size());let mut iter=DecodeResponseIter::new(expected,tree,&mut ciphertext,&all);let mut index=0;let mut total=0u64;
     let leaves=target.ciphertext_length.div_ceil(namespace::LEAF_SIZE as u64);
-    for item in &mut iter {if let BaoContentItem::Leaf(leaf)=item.map_err(|e|err!(EACCES,"BAO_SLICE_CORRUPT","{e}"))? {
+    for item in &mut iter {if let BaoContentItem::Leaf(leaf)=item.map_err(|e|super::stream_error::decode(e,"BAO_SLICE_CORRUPT"))? {
         let mut got=0;while got<key_record.len() {
             let n=key_buffer.read(&mut key_record[got..]).map_err(|_|err!(EIO,"KEY_INDEX_READ"))?;
             if n>0 {got+=n;continue;}loop {match key_iter.next() {
                 Some(Ok(BaoContentItem::Leaf(leaf)))=>{key_buffer=io::Cursor::new(leaf.data.to_vec());break;},Some(Ok(BaoContentItem::Parent(_)))=>(),
-                Some(Err(e))=>return Err(err!(EACCES,"BAO_KEY_INDEX_CORRUPT","{e}")),None=>return Err(err!(EACCES,"BAO_KEY_INDEX_TRUNCATED")),
+                Some(Err(e))=>return Err(super::stream_error::decode(e,"BAO_KEY_INDEX_CORRUPT")),None=>return Err(err!(EACCES,"BAO_KEY_INDEX_TRUNCATED")),
             }}
         }
         let plain=namespace::decrypt_chunk(key,&root,index,index+1==leaves,&leaf.data,&key_record)?;total=total.checked_add(plain.len() as u64).ok_or_else(||err!(E2BIG,"OHTTP_MODEL_LENGTH"))?;

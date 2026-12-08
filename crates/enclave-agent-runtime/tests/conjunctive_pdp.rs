@@ -57,7 +57,7 @@ fn fx() -> Fx {
 
 fn tool() -> ToolResource {
     ToolResource {
-        name: "depot://postgres/select_bounded".into(),
+        name: "mcp://postgres/select_bounded".into(),
         action_class: ActionClass::A1,
         sink_clearance: Conf::C3,
         namespace: "dev-billing".into(),
@@ -67,7 +67,7 @@ fn tool() -> ToolResource {
 
 fn caveats(f: &Fx, qmax: i64) -> DelegationCaveats {
     DelegationCaveats {
-        tools: vec!["depot://postgres/select_bounded".into()],
+        tools: vec!["mcp://postgres/select_bounded".into()],
         target_namespace: "dev-billing".into(),
         max_row_count: 25,
         max_qif_call_millibits: qmax,
@@ -142,7 +142,7 @@ fn conjunction_requires_both_engines() {
             b"invoices".to_vec(),
             Conf::C2,
             &[],
-            "depot://db",
+            "mcp://db",
             VaultTier::None,
         )
         .unwrap();
@@ -190,7 +190,7 @@ fn conjunction_requires_both_engines() {
     );
     // Biscuit denies (tool outside the attenuated set) while Cedar allows.
     let mut other = tool();
-    other.name = "depot://postgres/describe_table".into();
+    other.name = "mcp://postgres/describe_table".into();
     let d = f
         .pdp
         .authorize(

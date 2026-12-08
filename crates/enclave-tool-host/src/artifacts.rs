@@ -28,9 +28,9 @@ const MAX_MANIFEST: usize = 1024 * 1024;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovedModuleV1 {
-    /// depot server target.
+    /// MCP server target.
     pub server: String,
-    /// depot tool target.
+    /// MCP tool target.
     pub tool_name: String,
     /// A single filename within the independently configured artifact directory.
     pub file_name: String,

@@ -2,12 +2,11 @@
 <!-- Provide a concise summary of the architectural changes, defect fixes, or security enhancements. Reference relevant ADRs or issue tickets. -->
 
 Fixes / Closes #(issue)
-Relevant Specifications: `FS-70`__/ `ADR-0`__
+Relevant Specifications: `FS-70`__ / `ADR-0`__
 
 ---
 
 ## Type of Change
-
 - [ ] 🔒 **Security Fix** (Vulnerability mitigation, boundary reinforcement, cryptographic patch)
 - [ ] 🏛️ **Architectural Feature** (New daemon functionality, policy rule, hardware custody bridge)
 - [ ] ⚡ **Performance & SLO** (Latency reduction, RSS ceiling optimization, memory footprint reduction)
@@ -17,7 +16,6 @@ Relevant Specifications: `FS-70`__/ `ADR-0`__
 ---
 
 ## Security Invariants Checklist (Mandatory)
-
 Every pull request to `Heimdall-Enclave` must certify compliance with the following zero-trust invariants:
 
 - [ ] **Fail-Closed Boundary**: Unhandled errors, parse failures, or network timeouts fail closed immediately.
@@ -46,6 +44,5 @@ Every pull request to `Heimdall-Enclave` must certify compliance with the follow
 ---
 
 ## Dual Security Review Sign-Off
-
 - [ ] Security Reviewer 1 (Cryptography / Systems): `@username`
 - [ ] Security Reviewer 2 (AI Security / Architecture): `@username`

@@ -6,6 +6,9 @@ import Darwin
 enum ScreenLockRelay {
     enum Failure: Error { case unavailable, deadline, protocolError, wipeIncomplete }
     static let request = CBOREncoder.encodeText("SessionLocked")
+    /// Deliveries per lock before reporting `SCREEN_LOCK_WIPE_UNCONFIRMED`.
+    static let attempts = 3
+    static let retryDelay: TimeInterval = 0.5
 
     static func wait(_ fd: Int32, _ events: Int16, _ deadline: UInt64) throws {
         while true {
@@ -74,8 +77,13 @@ enum ScreenLockRelay {
             let successes = fields.filter { if case .textString("success") = $0.0 { return true }; return false }
             let triggers = fields.filter { if case .textString("trigger") = $0.0 { return true }; return false }
             let identities = fields.filter { if case .textString("daemon_uid") = $0.0 { return true }; return false }
-            guard successes.count == 1, triggers.count == 1, identities.count == 1,
-                  case .boolean(true) = successes[0].1,
+            let kills = fields.filter { if case .textString("killed") = $0.0 { return true }; return false }
+            // A daemon that missed its wipe and was killed is wiped: its
+            // memory went with the process (`killed`, absent unless true).
+            var wiped = false
+            if case .boolean(true) = successes.first?.1 { wiped = true }
+            if kills.count == 1, case .boolean(true) = kills[0].1 { wiped = true }
+            guard successes.count == 1, triggers.count == 1, identities.count == 1, kills.count <= 1, wiped,
                   case .textString("SessionLocked") = triggers[0].1,
                   case .unsigned(let uid) = identities[0].1,
                   (701...705).contains(uid), daemons.insert(uid).inserted
@@ -135,8 +143,17 @@ enum ScreenLockRelay {
         let duplicates = prefix + Array(repeating: receipts[0], count: 5).flatMap { $0 }
         let unidentified = [UInt8(0xa2)] + CBOREncoder.encodeText("trigger") + CBOREncoder.encodeText("SessionLocked") + CBOREncoder.encodeText("success") + [0xf5]
         let missingIdentities = prefix + Array(repeating: unidentified, count: 5).flatMap { $0 }
+        // UID 703 missed and was killed; the others acknowledged.
+        func killedReceipt(_ uid: UInt64, killed: UInt8, extra: [UInt8] = []) -> [UInt8] {
+            [UInt8(0xa4 + (extra.isEmpty ? 0 : 1))] + CBOREncoder.encodeText("trigger") + CBOREncoder.encodeText("SessionLocked") + CBOREncoder.encodeText("success") + [0xf4] + CBOREncoder.encodeText("daemon_uid") + CBOREncoder.encodeUInt(uid) + CBOREncoder.encodeText("killed") + [killed] + extra
+        }
+        func withSlot2(_ receipt: [UInt8]) -> [UInt8] { prefix + (receipts[0..<2] + [receipt] + receipts[3...]).flatMap { $0 } }
+        let killed = withSlot2(killedReceipt(703, killed: 0xf5))
+        let notKilled = withSlot2(killedReceipt(703, killed: 0xf4))
+        let killedTwice = withSlot2(killedReceipt(703, killed: 0xf5, extra: CBOREncoder.encodeText("killed") + [0xf5]))
         try validateAcknowledgement(acknowledgement)
-        for invalid in [duplicates, missingIdentities, acknowledgement + [0], [0x60], Array(acknowledgement.dropLast()), acknowledgement.map { $0 == 0xf5 ? 0xf4 : $0 }] {
+        try validateAcknowledgement(killed)
+        for invalid in [duplicates, missingIdentities, notKilled, killedTwice, acknowledgement + [0], [0x60], Array(acknowledgement.dropLast()), acknowledgement.map { $0 == 0xf5 ? 0xf4 : $0 }] {
             do { try validateAcknowledgement(invalid); preconditionFailure("invalid acknowledgement accepted") } catch {}
         }
         var pair = [Int32](repeating: -1, count: 2)

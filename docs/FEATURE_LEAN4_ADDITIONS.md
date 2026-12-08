@@ -8,9 +8,9 @@ and source review equivalence
 identify the reviewed implementation; fixture success does not prove its model.
 
 The 2026-11-13 bundle reconciliation uses main `c4a0f303` as behavioral authority.
-Its current mapping binds these
+Its [current mapping](formal/lean4-crux-tasks/transport-mapping.json) binds these
 objectives to current Rust, tests and the existing reviewed models. See
-leangaps.md for unresolved source/specification differences
+[leangaps.md](../leangaps.md) for unresolved source/specification differences
 and the integration record
 for actual fresh-build outcomes. Historical hashes/results do not supersede
 current implementation or acceptance rules.
@@ -32,7 +32,7 @@ their exact limits, corrective reviews and actual combined gate results. The
 full objectives below remain future obligations where not discharged there;
 the proposed stronger release contract is not implemented Rust behavior.
 
-This adds transport-specific work to the existing formal backlog,
+This adds transport-specific work to the existing [formal backlog](formal/lean4-crux-tasks/README.md),
 especially areas 00, 06, 08, 09, 10, 11, 12, 17 and 20. It does not replace the
 [twenty-area register](../proofs/lean4/COVERAGE.md) or close those areas.
 The initial implementation priorities were LAT-01 cancellation, LAT-02 broker
@@ -72,14 +72,14 @@ each local transition guard; never assume an `admitted`, `safe`, `authorized`,
 
 ## Profile coverage and shared model
 
-| Obligation                            | L1                                                             | L2                                         | L3                                                                            |
-|---------------------------------------|----------------------------------------------------------------|--------------------------------------------|-------------------------------------------------------------------------------|
-| LAT-01 cancellation/admission/receipt | registry, cache and manual admission                           | QUIC, seed and cache                       | OHTTP, broker, cache; no plain-CAS fallback                                   |
-| LAT-02 ownership/quiescence           | no broker; prove dispatch exclusion                            | no broker; prove dispatch exclusion        | broker Publish/Reopen/Revoke and lifecycle                                    |
-| LAT-03 custody/history/floors         | actual L1 factor policy; namespace unwrap rejects L1 by design | current dual-custody/namespace lease       | current dual-custody/namespace lease                                          |
-| LAT-04 capabilities                   | relevant registry/local authorization, separately specified    | Biscuit/issuer/mTLS/exporter/shard/license | local custody and configured relay/gateway authority; no assumed QUIC channel |
-| LAT-05 closure/stream/resource        | TLS/registry verified plaintext                                | encrypted QUIC/Bao/AEAD                    | encrypted OHTTP/Bao/AEAD and sealed handoff                                   |
-| LAT-06 configuration/startup          | normal release and signed floors                               | required monitor before serving            | required monitor, zero listeners, confined helper                             |
+| Obligation | L1 | L2 | L3 |
+|---|---|---|---|
+| LAT-01 cancellation/admission/receipt | registry, cache and manual admission | QUIC, seed and cache | OHTTP, broker, cache; no plain-CAS fallback |
+| LAT-02 ownership/quiescence | no broker; prove dispatch exclusion | no broker; prove dispatch exclusion | broker Publish/Reopen/Revoke and lifecycle |
+| LAT-03 custody/history/floors | actual L1 factor policy; namespace unwrap rejects L1 by design | current dual-custody/namespace lease | current dual-custody/namespace lease |
+| LAT-04 capabilities | relevant registry/local authorization, separately specified | Biscuit/issuer/mTLS/exporter/shard/license | local custody and configured relay/gateway authority; no assumed QUIC channel |
+| LAT-05 closure/stream/resource | TLS/registry verified plaintext | encrypted QUIC/Bao/AEAD | encrypted OHTTP/Bao/AEAD and sealed handoff |
+| LAT-06 configuration/startup | normal release and signed floors | required monitor before serving | required monitor, zero listeners, confined helper |
 
 Use a shared `Profile`, exact fixed-width counter operations, root/namespace and
 authority identities, current metadata snapshot, lease generation, per-root
@@ -173,7 +173,7 @@ must not invoke this privilege boundary.
 
 Source: `snapshot_broker.rs`, `snapshot_publication.rs`, `transport` broker caller
 through `service.rs`, `enclave-core/src/{ipc,codesign,sealed}.rs`, and actual
-`depot-enclave`/packaging lifecycle tooling. Use the SBR-01–14 production/assertion
+`mcp-enclave`/packaging lifecycle tooling. Use the SBR-01–14 production/assertion
 map in broker trace.
 
 Represent absent, intent-only/ownership-uncertain, owned-incomplete and
@@ -226,7 +226,7 @@ actual custody factor/intent/lease semantics and authenticated byte codecs.
 
 Source: `crates/enclave-custody-vaultd/src/{cas_keyring,service,ceremony,lease}.rs`,
 `crates/enclave-crypto/src/namespace.rs`, `enclave-core/src/sealed.rs`,
-`enclave-swarm-syncd/src/transport/custody.rs` and `depot-enclave vault cas-*` callers.
+`enclave-swarm-syncd/src/transport/custody.rs` and `mcp-enclave vault cas-*` callers.
 State: namespace DEK epoch, KEK wrapping epoch, authenticated envelope identity
 and full historical set, monotonic wrapping-retirement floors, sealed generation/checkpoint,
 legacy migration marker, lease generation, persisted authenticator signcounts
@@ -297,8 +297,8 @@ Local detector-signed poison/quarantine is not fleet adjudication/dissemination.
 ## LAT-05: Whole closure, encrypted streams and bounded resources
 
 The selected bounded task is specified independently in the
-exact-main admission contract, with
-authoring/source history in L4G-10C.
+[exact-main admission contract](formal/lat05-exact-main-task-contract.md), with
+authoring/source history in [L4G-10C](formal/lean4-crux-tasks/10-artifact-admission.md#l4g-10c-bounded-exact-main-model-repair).
 It refines FS-702 `ADM-01`–`ADM-06` and FS-701 §3.2.1 using the existing four-field
 `Target`, exact main membership, selected same-root consistency and admitted
 positive bundles. It freezes interfaces and existing theorem statements while
@@ -370,7 +370,7 @@ large-artifact RSS/throughput or installed APFS behavior.
 Suggested module `Enclave/TransportStartup.lean`; tests
 `Test/TransportStartupTest.lean`. Refine area 08/17/20. Map `entry.rs`,
 `enclave-core/src/{runtime,power,supervisor}.rs`,
-`depot-enclave/src/launchd.rs`, `transport/ohttp_fetch.rs`, native socket-observation
+`mcp-enclave/src/launchd.rs`, `transport/ohttp_fetch.rs`, native socket-observation
 shim, broker lifecycle and `helpers/enclaveintent` relay. Enumerate actual paths
 before translating; these modules do not imply a complete OS semantics.
 
@@ -404,7 +404,7 @@ For each LAT slice, freeze exact source/hash and public theorem statements,
 transition/observation definitions, numeric bounds, valid domain, external
 assumptions and dependencies. Provide a production-to-Lean relation and derive
 its simulation for the supported subset using the
-source-bridge contract.
+[source-bridge contract](formal/lean4-crux-tasks/00-source-refinement.md).
 Executable trace comparisons are regression evidence; no extraction pipeline or
 universal refinement may be inferred from copied Lean definitions and vectors.
 
@@ -436,7 +436,7 @@ transitive axioms/types/source provenance. Pass 2 independently reviews source
 callers, all profiles, assumptions, check/effect races, crash/error cuts,
 counterexamples and non-vacuity. Fix findings and rerun affected evidence. These
 future proof audits are distinct from the **documentation** two-pass audit in
-the review record.
+[the review record](formal/lean4-l1-l2-l3-doc-audit.md).
 
 Portable Lean/model work may run in a pinned offline image. Native Darwin checks
 use only reviewed bounded private fixtures on the configured Mac runner, exact

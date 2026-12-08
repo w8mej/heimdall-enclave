@@ -6,13 +6,13 @@
 //! as the (non-root) test user, where each script stops at its own `id -u`
 //! check before touching the system. That test refuses to run as root.
 
-use depot_enclave::deploy::install::run_install_with;
-use depot_enclave::deploy::purge::run_purge_with;
-use depot_enclave::deploy::scripts::{
+use mcp_enclave::deploy::install::run_install_with;
+use mcp_enclave::deploy::purge::run_purge_with;
+use mcp_enclave::deploy::scripts::{
     DeployCtx, Script, INSTALL_SH, UNINSTALL_SH, VERIFY_INSTALL_SH,
 };
-use depot_enclave::deploy::verify::run_verify_with;
-use depot_enclave::syscmd::{Runner, SystemRunner, SAFE_PATH};
+use mcp_enclave::deploy::verify::run_verify_with;
+use mcp_enclave::syscmd::{Runner, SystemRunner, SAFE_PATH};
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::io;
@@ -217,16 +217,16 @@ fn pf_validator_that_cannot_run_fails_and_restores_pf_conf() {
     rec.fail_pf = true; // installation succeeds; the subsequent pf process cannot start
     let c = ctx(true, &rec, &dir);
     std::fs::create_dir_all(&c.anchors_dir).unwrap();
-    let old_anchor = c.anchors_dir.join(depot_enclave::pf::LLM_ISOLATION_ANCHOR);
+    let old_anchor = c.anchors_dir.join(mcp_enclave::pf::LLM_ISOLATION_ANCHOR);
     std::fs::write(&old_anchor, b"# existing anchor\n").unwrap();
     // This public helper still protects its own disk publications. The full
     // installer no longer calls it after completing the embedded transaction.
-    let error = depot_enclave::deploy::scripts::load_pf_anchors(&c).unwrap_err();
+    let error = mcp_enclave::deploy::scripts::load_pf_anchors(&c).unwrap_err();
     assert!(error.contains("PF_INSTALL_FAILED") || error.contains("PF_LOAD_FAILED"), "{error}");
     let conf = std::fs::read_to_string(&c.pf_conf).expect("pf.conf");
     assert_eq!(conf, "# test pf.conf\n", "pf.conf not restored");
     assert_eq!(std::fs::read(&old_anchor).unwrap(), b"# existing anchor\n");
-    assert!(!c.anchors_dir.join(depot_enclave::pf::CAS_SWARM_ANCHOR).exists(), "new anchor must be removed on rollback");
+    assert!(!c.anchors_dir.join(mcp_enclave::pf::CAS_SWARM_ANCHOR).exists(), "new anchor must be removed on rollback");
 
 }
 
@@ -400,7 +400,7 @@ fn review_validation_hostile_cwd_and_path_are_never_executed() {
     let _ = run_purge_with("L1", true, false, false, &c);
     let _ = run_install_with("L1", false, dist.to_str(), &c);
     let _ = run_install_with("L1", false, None, &c);
-    let _ = depot_enclave::deploy::preflight::evaluate_preflight("L1", Some(1));
+    let _ = mcp_enclave::deploy::preflight::evaluate_preflight("L1", Some(1));
 
     std::env::set_var("PATH", &old_path);
     assert!(

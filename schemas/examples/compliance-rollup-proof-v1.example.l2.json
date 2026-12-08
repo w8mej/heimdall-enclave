@@ -13,7 +13,7 @@
     "nullifier_e": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "proof_bytes_len": 91234,
-  "padded_frame_bytes": 327680,
+  "padded_frame_bytes": 91234,
   "hardware_batch_anchor_sigs": [
     "3045022100ab",
     "ed25519ab"

@@ -25,29 +25,29 @@ echo ""
 # 1. Verify hermetic environment variables
 echo "--- 1. Verifying Hermetic Compilation Flags ---"
 if [ "${ZERO_AR_DATE:-0}" != "1" ]; then
-	echo "Notice: Setting ZERO_AR_DATE=1 for deterministic archive headers"
-	export ZERO_AR_DATE=1
+    echo "Notice: Setting ZERO_AR_DATE=1 for deterministic archive headers"
+    export ZERO_AR_DATE=1
 fi
 
 case "${RUSTFLAGS:-}" in
-*remap-path-prefix*)
-	echo "✓ RUSTFLAGS contains --remap-path-prefix for hermetic source paths"
-	;;
-*)
-	echo "Notice: Setting --remap-path-prefix in RUSTFLAGS for reproducibility"
-	export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$REPO_ROOT=/build -C link-arg=-Wl,-dead_strip"
-	;;
+    *remap-path-prefix*)
+        echo "✓ RUSTFLAGS contains --remap-path-prefix for hermetic source paths"
+        ;;
+    *)
+        echo "Notice: Setting --remap-path-prefix in RUSTFLAGS for reproducibility"
+        export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$REPO_ROOT=/build -C link-arg=-Wl,-dead_strip"
+        ;;
 esac
 
 # 2. Check binary targets for reproducible digest tracking
 echo ""
 echo "--- 2. Checking Release Binary Digest Integrity ---"
-BINS="depot-enclave enclave-model-runnerd enclave-swarm-syncd enclave-custody-vaultd enclave-agent-runtime enclave-zk-auditor"
+BINS="mcp-enclave enclave-model-runnerd enclave-swarm-syncd enclave-custody-vaultd enclave-agent-runtime enclave-zk-auditor"
 
 mkdir -p ".enclave-local/provenance"
 PROVENANCE_FILE=".enclave-local/provenance/slsa-provenance.json"
 
-cat <<EOF >"$PROVENANCE_FILE"
+cat << EOF > "$PROVENANCE_FILE"
 {
   "_type": "https://in-toto.io/Statement/v1",
   "predicateType": "https://slsa.dev/provenance/v1",
@@ -56,21 +56,21 @@ EOF
 
 first=1
 for b in $BINS; do
-	bin_path="target/release/$b"
-	if [ -f "$bin_path" ]; then
-		if command -v shasum >/dev/null 2>&1; then
-			digest="$(shasum -a 256 "$bin_path" | cut -d' ' -f1)"
-		else
-			digest="$(sha256sum "$bin_path" | cut -d' ' -f1)"
-		fi
-		echo "✓ $b: sha256=$digest"
-
-		if [ "$first" -eq 1 ]; then
-			first=0
-		else
-			printf ",\n" >>"$PROVENANCE_FILE"
-		fi
-		cat <<EOF >>"$PROVENANCE_FILE"
+    bin_path="target/release/$b"
+    if [ -f "$bin_path" ]; then
+        if command -v shasum >/dev/null 2>&1; then
+            digest="$(shasum -a 256 "$bin_path" | cut -d' ' -f1)"
+        else
+            digest="$(sha256sum "$bin_path" | cut -d' ' -f1)"
+        fi
+        echo "✓ $b: sha256=$digest"
+        
+        if [ "$first" -eq 1 ]; then
+            first=0
+        else
+            printf ",\n" >> "$PROVENANCE_FILE"
+        fi
+        cat << EOF >> "$PROVENANCE_FILE"
     {
       "name": "$b",
       "digest": {
@@ -78,12 +78,12 @@ for b in $BINS; do
       }
     }
 EOF
-	else
-		echo "• $b: (unbuilt, run cargo build --release to verify)"
-	fi
+    else
+        echo "• $b: (unbuilt, run cargo build --release to verify)"
+    fi
 done
 
-cat <<EOF >>"$PROVENANCE_FILE"
+cat << EOF >> "$PROVENANCE_FILE"
 
   ],
   "predicate": {

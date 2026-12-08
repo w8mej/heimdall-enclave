@@ -42,6 +42,8 @@ fn native_probe(expected:Option<&[u8;16]>, timeout_ms:u64)->EnclaveResult<()> {
         "model_aaguid":hex::encode(observation.info.aaguid),"firmware":observation.info.firmware_version,
         "versions":observation.info.versions,"extensions":observation.info.extensions,
         "pin_uv_protocols":observation.info.pin_uv_protocols,"built_in_uv":observation.info.built_in_uv,
+        "client_pin_set":observation.info.client_pin_set,"make_cred_uv_not_rqd":observation.info.make_cred_uv_not_rqd,
+        "l1_l2_enrollable_without_pin":!observation.info.demands_pin_for_make_credential(),
         "algorithms":observation.info.algorithms,"hub_depth_observation":observation.hub_depth,
         "seize_requested":true,"timeout_ms":timeout_ms,
         "limits":"Underlying IOKit synchronous open/write require outer runner lifetime bound; no physical timing qualification"

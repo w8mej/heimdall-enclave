@@ -1,7 +1,6 @@
 """Copy the actual mandatory source checker and inputs into gate fault fixtures."""
-
-import shutil
 from pathlib import Path
+import shutil
 
 
 def copy_guard_inputs(source_root: Path, destination_root: Path):

@@ -69,8 +69,8 @@ pub struct PolicySliSnapshot {
     pub profile: String,
     /// Active Cedar bundle digest at snapshot time (not each historical call).
     pub cedar_bundle_blake3: String,
-    /// Configured depot lock digest (signature provenance is installation evidence).
-    pub depot_lock_blake3: String,
+    /// Configured MCP lock digest (signature provenance is installation evidence).
+    pub mcp_lock_blake3: String,
     /// Actual runtime UID.
     pub runtime_uid: u32,
     /// Actual runtime PID.
@@ -218,7 +218,7 @@ impl PolicySli {
         let as_of_unix_s = self.advance(now);
         PolicySliSnapshot { schema: 1, producer: "uid704-conjunctive-policy-v1".into(),
             boot_epoch_id: String::new(), profile: String::new(), cedar_bundle_blake3: String::new(),
-            depot_lock_blake3: String::new(), runtime_uid: enclave_core::ipc::geteuid(),
+            mcp_lock_blake3: String::new(), runtime_uid: enclave_core::ipc::geteuid(),
             runtime_pid: std::process::id(), dev_same_uid: false, as_of_unix_s,
             clock_fault: self.clock_fault, overflow: self.overflow, observed_total: self.total,
             observed_errors: self.errors, buckets: self.buckets.iter().cloned().collect(), current: self.current.clone() }
@@ -311,7 +311,7 @@ mod tests {
         snapshot.boot_epoch_id = "f".repeat(36);
         snapshot.profile = "L3".into();
         snapshot.cedar_bundle_blake3 = "f".repeat(64);
-        snapshot.depot_lock_blake3 = "f".repeat(64);
+        snapshot.mcp_lock_blake3 = "f".repeat(64);
         snapshot.observed_total = MAX_COUNT;
         snapshot.observed_errors = MAX_COUNT;
         for b in snapshot.buckets.iter_mut().chain(snapshot.current.iter_mut()) {

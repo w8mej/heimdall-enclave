@@ -11,17 +11,16 @@ members = [
     "crates/enclave-model-runnerd",
     "crates/enclave-tool-host",
     "crates/enclave-client-gateway",
-    "crates/depot-enclave",
+    "crates/mcp-enclave",
     "services/ledger-gateway",
-    "vendor/p3-util",
 ]
 
 [workspace.package]
-version = "0.1.0-alpha.1"
+version = "3.0.0-alpha.1"
 edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
-repository = "https://github.com/Heimdall-Enclave/Heimdall-Enclave"
+repository = "https://github.com/heimdall-enclave/heimdall-enclave"
 publish = false
 
 [workspace.dependencies]
@@ -83,6 +82,7 @@ rustls = { version = "0.23", default-features = false, features = ["std", "ring"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 rcgen = { version = "0.12", default-features = false, features = ["pem", "ring"] }
 x509-parser = "0.16"
+ring = "0.17"
 rustls-pki-types = "1.15"
 starlark = "0.14"
 wasmtime = { version = "36.0.20", default-features = false, features = ["runtime", "std"] }

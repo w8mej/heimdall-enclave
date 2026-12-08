@@ -65,7 +65,7 @@ impl Fixture {
                 "external_provenance":"UNKNOWN","files":files.iter().map(|(path,bytes)|json!({"path":path,
                     "sha256":hex::encode(Sha256::digest(bytes)),"size":bytes.len()})).collect::<Vec<_>>()}))
         };
-        let mut files=BTreeMap::from([("bin/depot-enclave".to_owned(),b"inert SOFTWARE payload".to_vec()),
+        let mut files=BTreeMap::from([("bin/mcp-enclave".to_owned(),b"inert SOFTWARE payload".to_vec()),
             ("codesign-pins.json".to_owned(),b"inert SOFTWARE pins".to_vec())]);
         let first=target_plan::describe(&self.state.plan.target,&hex::encode(Sha256::digest(&self.state.plan.bytes)),&payloads(&files)).unwrap();
         for path in first.missing_required_files {files.insert(path,b"inert SOFTWARE bytes".to_vec());}

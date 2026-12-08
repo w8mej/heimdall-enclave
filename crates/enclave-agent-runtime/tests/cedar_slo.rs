@@ -32,7 +32,7 @@ fn cedar_p99_within_45us() {
     println!("P-core thread QoS pinning active: {pinned}");
     let e = CedarEngine::baseline_bundle().unwrap();
     let tool = ToolResource {
-        name: "depot://postgres/select_bounded".into(),
+        name: "mcp://postgres/select_bounded".into(),
         action_class: ActionClass::A1,
         sink_clearance: Conf::C3,
         namespace: "dev-billing".into(),
@@ -132,11 +132,11 @@ fn conjunctive_path_latency_report() {
             &orch.verifying_key().to_bytes(),
             &[0; 32],
             12_000,
-            &["depot://postgres/select_bounded".to_owned()],
+            &["mcp://postgres/select_bounded".to_owned()],
         )
         .unwrap();
     let cav = DelegationCaveats {
-        tools: vec!["depot://postgres/select_bounded".into()],
+        tools: vec!["mcp://postgres/select_bounded".into()],
         target_namespace: "dev-billing".into(),
         max_row_count: 25,
         max_qif_call_millibits: 4000,
@@ -160,7 +160,7 @@ fn conjunctive_path_latency_report() {
         )
         .unwrap();
     let tool = ToolResource {
-        name: "depot://postgres/select_bounded".into(),
+        name: "mcp://postgres/select_bounded".into(),
         action_class: ActionClass::A1,
         sink_clearance: Conf::C3,
         namespace: "dev-billing".into(),
@@ -237,11 +237,11 @@ fn zero_fuel_exhaustion_over_valid_calls() {
             &orch.verifying_key().to_bytes(),
             &[0; 32],
             12_000,
-            &["depot://postgres/select_bounded".to_owned()],
+            &["mcp://postgres/select_bounded".to_owned()],
         )
         .unwrap();
     let cav = DelegationCaveats {
-        tools: vec!["depot://postgres/select_bounded".into()],
+        tools: vec!["mcp://postgres/select_bounded".into()],
         target_namespace: "dev-billing".into(),
         max_row_count: 25,
         max_qif_call_millibits: 4000,
@@ -265,7 +265,7 @@ fn zero_fuel_exhaustion_over_valid_calls() {
         )
         .unwrap();
     let tool = ToolResource {
-        name: "depot://postgres/select_bounded".into(),
+        name: "mcp://postgres/select_bounded".into(),
         action_class: ActionClass::A1,
         sink_clearance: Conf::C3,
         namespace: "dev-billing".into(),

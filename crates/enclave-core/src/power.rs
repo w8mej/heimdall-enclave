@@ -4,7 +4,10 @@
 //! Subscribes to:
 //! 1. Kernel sleep transitions via `IORegisterForSystemPower` on a dedicated `CFRunLoop` thread.
 //!    Synchronously executes registered wipe hooks within `<= 1 ms` CPU budget, writes
-//!    receipts, and calls `IOAllowPowerChange`.
+//!    receipts, and calls `IOAllowPowerChange`. The supervisor's fan-out hook is the
+//!    exception: it waits up to 1 s wall clock for the five daemons over held,
+//!    verified connections and kills a daemon that misses at L2/L3
+//!    (`supervisor::WipeChannels`, FS-701 §7.2 "Wipe budgets").
 //! 2. Authenticator disconnection (USB yank or emulator socket EOF).
 //! 3. Screen-lock notifications (`com.apple.screenIsLocked`) routed via `_enclaveintent`.
 
@@ -308,10 +311,16 @@ pub struct WipeReceipt {
     pub t_end_ns: u64,
     /// Wall duration in nanoseconds.
     pub duration_ns: u64,
-    /// CPU duration in microseconds (must be `<= 1000 µs` per FS budget).
+    /// CPU duration of the wipe phase in microseconds (must be `<= 1000 µs`
+    /// per FS budget). Recording the wipe afterwards is not counted.
     pub cpu_us: u64,
     /// Whether all registered wipe hooks reported success.
     pub success: bool,
+    /// A fan-out target that missed its wipe and was killed (`SIGKILL`):
+    /// `success` is false, and the daemon's memory is gone with the process.
+    /// Old wire receipts decode as not killed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub killed: bool,
 }
 
 /// A wipe hook callback. Must execute within `<= 1 ms` CPU time.
@@ -319,8 +328,10 @@ pub type WipeHook = Box<dyn Fn(WipeTrigger) -> EnclaveResult<()> + Send + Sync>;
 
 struct HookEntry {
     name: &'static str,
-    #[allow(dead_code)]
     hook: WipeHook,
+    /// Records what `hook` wiped (an audit journal line), after every hook
+    /// has wiped and outside the CPU budget.
+    record: Option<WipeHook>,
 }
 
 impl std::fmt::Debug for HookEntry {
@@ -361,14 +372,27 @@ impl WipeRegistry {
     where
         F: Fn(WipeTrigger) -> EnclaveResult<()> + Send + Sync + 'static,
     {
-        let mut h = self.hooks.lock().unwrap();
-        h.push(HookEntry {
-            name,
-            hook: Box::new(hook),
-        });
+        self.push(name, Box::new(hook), None);
     }
 
-    /// Execute all registered wipe hooks for `trigger` synchronously.
+    /// Register a hook in two phases (FS-701 §7.2): `wipe` erases the
+    /// daemon's state within the CPU budget; `record` journals it once every
+    /// hook has wiped. A journal line costs an open, a write and a full
+    /// fsync, which alone can exceed the 1 ms budget.
+    pub fn register_recorded<W, R>(&self, name: &'static str, wipe: W, record: R)
+    where
+        W: Fn(WipeTrigger) -> EnclaveResult<()> + Send + Sync + 'static,
+        R: Fn(WipeTrigger) -> EnclaveResult<()> + Send + Sync + 'static,
+    {
+        self.push(name, Box::new(wipe), Some(Box::new(record)));
+    }
+
+    fn push(&self, name: &'static str, hook: WipeHook, record: Option<WipeHook>) {
+        self.hooks.lock().unwrap().push(HookEntry { name, hook, record });
+    }
+
+    /// Execute all registered wipe hooks for `trigger` synchronously, then
+    /// their recording phases.
     pub fn execute(&self, trigger: WipeTrigger) -> WipeReceipt {
         let t_start = continuous_time_ns();
         let cpu_start = thread_cpu_time_us();
@@ -390,8 +414,15 @@ impl WipeRegistry {
             }
         }
 
-        let t_end = continuous_time_ns();
         let cpu_total = thread_cpu_time_us().saturating_sub(cpu_start);
+        for entry in hooks.iter() {
+            let Some(record) = &entry.record else { continue };
+            if let Err(e) = record(trigger) {
+                eprintln!("wipe hook '{}' could not record its wipe: {e}", entry.name);
+                all_ok = false;
+            }
+        }
+        let t_end = continuous_time_ns();
         WipeReceipt {
             daemon_uid: None,
             trigger,
@@ -400,6 +431,7 @@ impl WipeRegistry {
             duration_ns: t_end.saturating_sub(t_start),
             cpu_us: cpu_total,
             success: all_ok,
+            killed: false,
         }
     }
 }
@@ -1324,5 +1356,37 @@ mod tests {
 
         let calls = executed.lock().unwrap();
         assert!(calls.contains(&WipeTrigger::SessionLocked));
+    }
+
+    /// Burns thread CPU, as a journal line's write and full fsync do.
+    fn burn_cpu(us: u64) {
+        let start = thread_cpu_time_us();
+        while thread_cpu_time_us().saturating_sub(start) < us { std::hint::spin_loop(); }
+    }
+
+    #[test]
+    fn every_hook_wipes_before_any_records_and_recording_is_outside_the_budget() {
+        let reg = WipeRegistry::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        for name in ["runner", "other"] {
+            let (wiped, recorded) = (order.clone(), order.clone());
+            reg.register_recorded(
+                name,
+                move |_| { wiped.lock().unwrap().push(format!("wipe {name}")); Ok(()) },
+                move |_| { burn_cpu(20_000); recorded.lock().unwrap().push(format!("record {name}")); Ok(()) },
+            );
+        }
+        let receipt = reg.execute(WipeTrigger::SystemSleep);
+        assert_eq!(*order.lock().unwrap(), ["wipe runner", "wipe other", "record runner", "record other"]);
+        assert!(receipt.success);
+        assert!(receipt.cpu_us < 20_000, "recording counted against the wipe budget: {} µs", receipt.cpu_us);
+        assert!(receipt.duration_ns >= 40_000_000, "the wall duration still covers recording");
+    }
+
+    #[test]
+    fn a_wipe_that_cannot_be_recorded_is_not_a_successful_wipe() {
+        let reg = WipeRegistry::default();
+        reg.register_recorded("runner", |_| Ok(()), |_| Err(crate::err!(EIO, "AUDIT_FSYNC")));
+        assert!(!reg.execute(WipeTrigger::SessionLocked).success);
     }
 }

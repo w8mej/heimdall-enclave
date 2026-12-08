@@ -29,12 +29,21 @@ fn native_argument_guards_precede_protected_file_reads() {
         vec!["--dev-same-uid", "--simulated-hardware"],
         vec!["--yubikey-transport", "emulator"],
         vec!["--yubikey-transport", "unknown"],
+        vec!["--yubikey-transport", "emulated:/var/run/enclave/fido/ctaphid.sock"],
+        vec!["--yubikey-transport", "relay:relative/dir"],
     ] {
         let mut options = vec!["--custody-authority-config", missing];
         options.extend(extra);
         let error = CustodyProvisioning::from_daemon_args(&args(&options), 1).unwrap_err();
         assert!(error.is("CUSTODY_PROVISIONING_NATIVE_REQUIRED"));
         assert!(error.detail.is_empty());
+    }
+    // The console-session relay is the physical key: past the transport gate,
+    // the (missing) manifest itself is what refuses.
+    for transport in ["hid", "relay:/var/run/enclave"] {
+        let error = CustodyProvisioning::from_daemon_args(
+            &args(&["--custody-authority-config", missing, "--yubikey-transport", transport]), 1).unwrap_err();
+        assert!(!error.is("CUSTODY_PROVISIONING_NATIVE_REQUIRED"), "{transport}: {error:?}");
     }
     let legacy = args(&["--asset-policy-file", missing]);
     assert!(CustodyProvisioning::from_daemon_args(&legacy, 1).unwrap().is_none());
@@ -43,7 +52,7 @@ fn native_argument_guards_precede_protected_file_reads() {
 #[test]
 fn unconfigured_layout_keeps_authority_out_of_every_daemon() {
     use enclave_core::daemon::DaemonId;
-    use depot_enclave::launchd::{self, Layout};
+    use mcp_enclave::launchd::{self, Layout};
     let layout = Layout::default();
     assert!(layout.custody_authority.is_none());
     for daemon in DaemonId::ALL {
@@ -65,7 +74,7 @@ mod protected {
     use enclave_custody_vaultd::ctap::asset_enrollment::{
         AssetEnrollmentPolicy, AttestationMode, SignedAssetEnrollmentPolicy,
     };
-    use depot_enclave::launchd::{self, Layout};
+    use mcp_enclave::launchd::{self, Layout};
     use serde_json::{json, Value};
     use std::{ffi::CString, fs, os::unix::fs::{symlink, MetadataExt, PermissionsExt},
         path::{Path, PathBuf}, sync::Mutex};

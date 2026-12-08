@@ -1,0 +1,30 @@
+{
+  "assurance": "Kernel proofs, extraction checks and native regressions; no universal Rust/crypto/platform proof implied",
+  "checkpoint_utc": "2026-11-11T22:53:46.668987+00:00",
+  "source_sha256": {
+    ".github/workflows/formal.yml": "8f31a46562f37ce3d133b21957099a3f1d6d01f534e34463c2a2c2a440367a2d",
+    "crates/enclave-core/src/egress.rs": "99274fd7340f5d6641f5af15973d9c9b8ddf2e61c7b2e440beae9c7126e2d4f5",
+    "crates/enclave-zk-auditor/src/cohort.rs": "8407b375f1286d6e52438610e9296b1b7052be347cb8259ffe06361dcf7a54da",
+    "crates/enclave-zk-auditor/src/zk/ASSURANCE.md": "5ce186e88e27dfdc6bdfe4acce3a99a86bf1a48b48eb66346524fbd03507fb21",
+    "crates/enclave-zk-auditor/src/zk/air.rs": "3fbfb5be270c8fe27f6c7c63c4d0d5817456dad46af74d3396c4bcb4e820aa3c",
+    "crates/enclave-zk-auditor/src/zk/engine.rs": "c83659950b69c8fed23a17235dc961a552f77870059d64015afca733552fcbb5",
+    "crates/enclave-zk-auditor/src/zk/manifest.rs": "a2763d287870e9761ae98f4890092f3712dddf4f012faf5965f40ca71a824d56",
+    "crates/enclave-zk-auditor/tests/air_range.rs": "914ac1178ab1d2dc22f026df23c616c32b204d02b22be42f6fda05ff39ef1083",
+    "docs/formal/lean4-coverage-ticket.md": "445c603db67811609ccdcb957c6dca94fdc4373fea211cda115c73cf3bf4ed69",
+    "docs/formal/settlement-refinement.md": "47a13d7433eeb8d22aee12b1bf97386f42c76ac68e0262e44b2b5be534c4e34c",
+    "docs/formal/slot-and-membership-refinement.md": "f3fb784d0551ff7e111f7e0a4f64ebb741526b65f75a4f9156b6131831eedafc",
+    "proofs/lean4/ASSURANCE.md": "1c23b347ce2ff410d9072f7fc04a08743271057f5b87a873d787ce9f751b69c2",
+    "proofs/lean4/COVERAGE.md": "3fb92830c6ec4897033a6ead022359d60e66887831db223f6a65e9028611f94e",
+    "proofs/lean4/Enclave.lean": "dfd55a90627a54693cceacb2317238769d707ace8cb6d79d009246d944eb229a",
+    "proofs/lean4/Enclave/EgressAttestorComposition.lean": "db85ede613161c6dcce8820ff6a9db17000296f90b5f4b199003d30ab7e2d431",
+    "proofs/lean4/Enclave/EpochAirExtracted.lean": "9bf5f04bca8818988947a0a8ab3dd6161901a7fc592af296b1bb4886ffdd0a41",
+    "proofs/lean4/Enclave/EpochAirSlotCoverage.lean": "bc111898e0c39561c86ca056b1aa4e335e5eb12b5726cf64131c91d9017e7151",
+    "proofs/lean4/Enclave/MerkleIndexBinding.lean": "7692bf01066c0af4dd40646e5c5225ac51b9e62c89e509be6fc8187970125fda",
+    "proofs/lean4/Enclave/RollingQifRefinement.lean": "f01e491ad699229c0f28c8420df4cc34da93ccc15e11172f2bd6f6a1e289b41a",
+    "proofs/lean4/README.md": "f6cf38adc2ab30cdcbccccbb0342576306af7b6a5a487040722d1c522ec15201",
+    "proofs/lean4/Test/ProtocolCoverageTest.lean": "8ecd2acd43b2c33dfe8ad20c24c180a1c9ee5981344265ca367ebea1a4d9a9f1",
+    "proofs/lean4/theorem-types.json": "f56ab812ef39f01362d0747685934870a1b5be10da4e4866f778224af02edb18",
+    "scripts/check-lean.py": "b9e7173ae28e1248a7b94ccc0d9003c84513d0d3e35bc1e92828da0d97679b0f"
+  },
+  "status": "Increment verified; full twenty-area completion remains open"
+}

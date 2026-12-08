@@ -4,12 +4,12 @@ use enclave_core::label::Label;
 
 // Compile both actual renderer and its production process-runner dependency.
 #[allow(dead_code)]
-#[path = "../../depot-enclave/src/syscmd.rs"]
+#[path = "../../mcp-enclave/src/syscmd.rs"]
 mod syscmd;
 
 // Compile the actual renderer source, not a second hand-written pf ruleset.
 #[allow(dead_code)]
-#[path = "../../depot-enclave/src/pf.rs"]
+#[path = "../../mcp-enclave/src/pf.rs"]
 mod production_pf;
 
 fn main() {
