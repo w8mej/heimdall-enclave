@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/enclave-verified-core",
     "crates/enclave-core",
     "crates/enclave-native-wait-owner",
     "crates/enclave-crypto",

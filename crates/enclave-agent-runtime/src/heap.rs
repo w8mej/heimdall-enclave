@@ -331,7 +331,7 @@ impl CapabilityHeap {
         let mut max_ast = 0u8;
         for (slot, h) in args {
             let v = self.get(h)?;
-            slot.admit(v.envelope.label)?;
+            enclave_core::label::admit_slot(*slot, v.envelope.label)?;
             if *slot == SlotKind::AstStructural {
                 max_ast = max_ast.max(v.envelope.label.t.rank());
             }

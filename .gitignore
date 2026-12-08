@@ -46,6 +46,8 @@ helpers/enclaveintent/.build/
 
 # Lean compiler output; keep lake-manifest.json and reviewed theorem types
 proofs/lean4/.lake/
+proofs/lean4-extracted/.lake/
+proofs/lean4-extracted/*.llbc
 /reports/lean-build.json
 
 .native-macos/

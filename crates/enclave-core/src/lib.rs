@@ -5,7 +5,7 @@
 //!
 //! | Module | Contract |
 //! |:---|:---|
-//! | [`label`] | `(C1..C4) x (T0..T3)` monotonic IFC lattice (FS-704 §3.1) |
+//! | [`label`] | `(C1..C4) x (T0..T3)` monotonic IFC lattice (FS-704 §3.1; core in `enclave-verified-core`) |
 //! | [`user_turn`] | `UserTurnV1` structured prompt boundary (ADR-014) |
 //! | [`ifc_envelope`] | `IfcEnvelopeV1` opaque handle labels (FS-704 §3.2) |
 //! | [`qif`] | 24h sliding-window millibit QIF ledger (FS-701 §4.1, FS-704 §3.2) |

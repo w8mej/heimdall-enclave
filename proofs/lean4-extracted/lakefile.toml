@@ -1,0 +1,15 @@
+name = "EnclaveExtracted"
+version = "0.1.0"
+defaultTargets = ["Extracted", "Proofs"]
+
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+subDir = "backends/lean"
+rev = "0a8562fa5bf989a4ecfd7d89af51f6b70509142b"
+
+[[lean_lib]]
+name = "Extracted"
+
+[[lean_lib]]
+name = "Proofs"

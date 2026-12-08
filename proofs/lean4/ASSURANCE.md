@@ -30,6 +30,8 @@ It derives exact slot coverage and accounting from all actual AIR polynomials,
 and composes Merkle position binding with size commitment. The epoch relation is
 now `EpochAir-v5-full-span`; FRI soundness and auxiliary relations remain open.
 
+The [Aeneas-extracted Lean 4 package](../lean4-extracted/README.md) (`leanprover/lean4:v4.36.0`) now extracts `crates/enclave-verified-core` (`label` and `flow_fsm`) directly from Rust MIR via Charon and Aeneas, and proves lattice, Biba, Bell-LaPadula, and `FlowGateCore` invariants with zero opaque axioms (verified by `python3 scripts/check-lean-extracted.py`).
+
 The compiler checks propositions about the definitions in this package. It does not verify depot as a product. The current mandatory check is `PATH="$HOME/.elan/bin:$HOME/.cargo/bin:$PATH" python3 scripts/check-lean.py` from the repository root; it compiles all model and test imports, checks kernel declaration kinds, standard logical axiom dependencies and reviewed theorem types. Build provenance records exact source hashes and compiler/revision in `reports/lean-build.json`. An executable name listing is not a fresh proof audit.
 
 Run `python3 scripts/check-formal-correspondence.py` for the bounded comparisons below. Both programs evaluate the same complete finite input domain; one calls production Rust and the other compiled Lean definitions. This is translation validation at a revision, not a proof about Rust callers or arbitrary future code.
@@ -55,7 +57,7 @@ Run `python3 scripts/check-formal-correspondence.py` for the bounded comparisons
 | `HardwareCustody` | Model only — not linked to implementation; compiler checks its stated definitions only. |
 | `HpkeAuthEncapSoundness` | Model only — not linked to implementation; compiler checks its stated definitions only. |
 | `HybridKdfCombiner` | Model only — not linked to implementation; compiler checks its stated definitions only. |
-| `Lattice` | All 256 pairs: product-label join and order compared to production Label. No guarantee about runtime label propagation or admission callers. |
+| `Lattice` | All 256 pairs: product-label join and order compared to production Label. Core lattice/Biba/Bell-LaPadula properties are also proved directly on Aeneas-extracted Rust in `proofs/lean4-extracted/Proofs/LatticeProofs.lean`. No guarantee about runtime label propagation or admission callers. |
 | `LeftoverLocalsDefense` | Model only — not linked to implementation; compiler checks its stated definitions only. |
 | `MetalFence` | Model only — not linked to implementation; compiler checks its stated definitions only. |
 | `MultiAgentQifTree` | Model only — not linked to implementation; compiler checks its stated definitions only. |
@@ -65,7 +67,7 @@ Run `python3 scripts/check-formal-correspondence.py` for the bounded comparisons
 | `ProbabilisticQif` | Model only — not linked to implementation; compiler checks its stated definitions only. |
 | `QifBound` | Model only — not linked to implementation; compiler checks its stated definitions only. |
 | `RssMemoryCeilingAccounting` | Model only — not linked to implementation; compiler checks its stated definitions only. |
-| `RustModelBridge` | All 117 state/event pairs: next state and return status compared to production FlowGate::on. The theorem relates a copied finite table to an abstract specification; it does not verify event delivery, callers or memory wiping. |
+| `RustModelBridge` | All 117 state/event pairs: next state and return status compared to production FlowGate::on. Core `FlowGateCore::on_pure` totality, fail-closed quarantine, and wipe invariants are also proved directly on Aeneas-extracted Rust in `proofs/lean4-extracted/Proofs/FlowFsmProofs.lean`. Does not verify event delivery, callers, or memory wiping. |
 | `SeatbeltCapabilityMonotonicity` | Model only — not linked to implementation; compiler checks its stated definitions only. |
 | `SepAntiRollback` | Model only — not linked to implementation; compiler checks its stated definitions only. |
 | `SmallStepSemantics` | Model only — not linked to implementation; compiler checks its stated definitions only. |

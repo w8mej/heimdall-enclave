@@ -1684,6 +1684,7 @@ dependencies = [
  "enclave-custody-vaultd",
  "enclave-swarm-syncd",
  "enclave-tool-host",
+ "enclave-verified-core",
  "hex",
  "libc",
  "proptest",
@@ -1735,6 +1736,7 @@ dependencies = [
  "cc",
  "ciborium",
  "ed25519-dalek",
+ "enclave-verified-core",
  "hex",
  "libc",
  "num-bigint 0.4.8",
@@ -1893,6 +1895,13 @@ dependencies = [
  "tempfile",
  "wasmtime",
  "zeroize",
+]
+
+[[package]]
+name = "enclave-verified-core"
+version = "3.0.0-alpha.1"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

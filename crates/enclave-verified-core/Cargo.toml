@@ -1,0 +1,20 @@
+[package]
+name = "enclave-verified-core"
+description = "Pure no_std verification core extracted to Lean 4 via Charon and Aeneas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+serde = ["dep:serde"]
+iter = []
+derive_extra = []
+
+[dependencies]
+serde = { workspace = true, optional = true }
+
+[lints]
+workspace = true

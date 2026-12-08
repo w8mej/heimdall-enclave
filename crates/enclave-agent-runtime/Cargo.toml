@@ -16,6 +16,7 @@ l2-a2a = ["dep:rustls", "dep:tokio-rustls", "dep:x509-parser", "dep:rustls-pki-t
 
 [dependencies]
 enclave-core = { path = "../enclave-core" }
+enclave-verified-core = { path = "../enclave-verified-core", features = ["serde", "derive_extra"] }
 enclave-crypto = { path = "../enclave-crypto" }
 enclave-tool-host = { path = "../enclave-tool-host" }
 allocative.workspace = true
