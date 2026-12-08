@@ -20,6 +20,859 @@ set_option maxRecDepth 2048
 
 namespace enclave_verified_core
 
+/-- [enclave_verified_core::custody_fsm::CustodyState]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 12:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive custody_fsm.CustodyState where
+| SterileLocked : custody_fsm.CustodyState
+| L1SepActive : custody_fsm.CustodyState
+| L2TokenizeOnlyAirplane : custody_fsm.CustodyState
+| L2A3DetokWindow : custody_fsm.CustodyState
+| L2A4BulkWindow : custody_fsm.CustodyState
+| L3DualCustodyActive : custody_fsm.CustodyState
+| L3VmProtNoneFreeze : custody_fsm.CustodyState
+
+/-- [enclave_verified_core::custody_fsm::{impl core::clone::Clone for enclave_verified_core::custody_fsm::CustodyState}::clone]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 9:9-9:14
+    Visibility: public -/
+def custody_fsm.CustodyState.Insts.CoreCloneClone.clone
+  (self : custody_fsm.CustodyState) : Result custody_fsm.CustodyState := do
+  ok self
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::clone::Clone for enclave_verified_core::custody_fsm::CustodyState}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 9:9-9:14 -/
+@[reducible]
+def custody_fsm.CustodyState.Insts.CoreCloneClone : core.clone.Clone
+  custody_fsm.CustodyState := {
+  clone := custody_fsm.CustodyState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::marker::Copy for enclave_verified_core::custody_fsm::CustodyState}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 9:16-9:20 -/
+@[reducible]
+def custody_fsm.CustodyState.Insts.CoreMarkerCopy : core.marker.Copy
+  custody_fsm.CustodyState := {
+  cloneInst := custody_fsm.CustodyState.Insts.CoreCloneClone
+}
+
+/-- [enclave_verified_core::custody_fsm::{impl core::cmp::PartialEq<enclave_verified_core::custody_fsm::CustodyState> for enclave_verified_core::custody_fsm::CustodyState}::eq]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 9:22-9:31
+    Visibility: public -/
+def custody_fsm.CustodyState.Insts.CoreCmpPartialEqCustodyState.eq
+  (self : custody_fsm.CustodyState) (other : custody_fsm.CustodyState) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::cmp::PartialEq<enclave_verified_core::custody_fsm::CustodyState> for enclave_verified_core::custody_fsm::CustodyState}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 9:22-9:31 -/
+@[reducible]
+def custody_fsm.CustodyState.Insts.CoreCmpPartialEqCustodyState :
+  core.cmp.PartialEq custody_fsm.CustodyState custody_fsm.CustodyState := {
+  eq := custody_fsm.CustodyState.Insts.CoreCmpPartialEqCustodyState.eq
+}
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::marker::StructuralPartialEq for enclave_verified_core::custody_fsm::CustodyState}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 9:22-9:31 -/
+@[reducible]
+def custody_fsm.CustodyState.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq custody_fsm.CustodyState := {
+}
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::cmp::Eq for enclave_verified_core::custody_fsm::CustodyState}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 9:33-9:35 -/
+@[reducible]
+impl_def custody_fsm.CustodyState.Insts.CoreCmpEq : core.cmp.Eq
+  custody_fsm.CustodyState := {
+  partialEqInst := custody_fsm.CustodyState.Insts.CoreCmpPartialEqCustodyState
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    custody_fsm.CustodyState.Insts.CoreCmpEq
+}
+
+/-- [enclave_verified_core::custody_fsm::CustodyEvent]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 33:0-54:1
+    Visibility: public -/
+@[discriminant isize]
+inductive custody_fsm.CustodyEvent where
+| SepUnwrap : custody_fsm.CustodyEvent
+| PublicIngestInit : custody_fsm.CustodyEvent
+| A3Unwrap : custody_fsm.CustodyEvent
+| A4Unwrap : custody_fsm.CustodyEvent
+| BoundedCallComplete : custody_fsm.CustodyEvent
+| DualCustodyUnlock : custody_fsm.CustodyEvent
+| UsbYank : custody_fsm.CustodyEvent
+| ReattestOk : custody_fsm.CustodyEvent
+| ReattestFailed : custody_fsm.CustodyEvent
+| SleepOrLock : custody_fsm.CustodyEvent
+
+/-- [enclave_verified_core::custody_fsm::{impl core::clone::Clone for enclave_verified_core::custody_fsm::CustodyEvent}::clone]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 30:9-30:14
+    Visibility: public -/
+def custody_fsm.CustodyEvent.Insts.CoreCloneClone.clone
+  (self : custody_fsm.CustodyEvent) : Result custody_fsm.CustodyEvent := do
+  ok self
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::clone::Clone for enclave_verified_core::custody_fsm::CustodyEvent}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 30:9-30:14 -/
+@[reducible]
+def custody_fsm.CustodyEvent.Insts.CoreCloneClone : core.clone.Clone
+  custody_fsm.CustodyEvent := {
+  clone := custody_fsm.CustodyEvent.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::marker::Copy for enclave_verified_core::custody_fsm::CustodyEvent}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 30:16-30:20 -/
+@[reducible]
+def custody_fsm.CustodyEvent.Insts.CoreMarkerCopy : core.marker.Copy
+  custody_fsm.CustodyEvent := {
+  cloneInst := custody_fsm.CustodyEvent.Insts.CoreCloneClone
+}
+
+/-- [enclave_verified_core::custody_fsm::{impl core::cmp::PartialEq<enclave_verified_core::custody_fsm::CustodyEvent> for enclave_verified_core::custody_fsm::CustodyEvent}::eq]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 30:22-30:31
+    Visibility: public -/
+def custody_fsm.CustodyEvent.Insts.CoreCmpPartialEqCustodyEvent.eq
+  (self : custody_fsm.CustodyEvent) (other : custody_fsm.CustodyEvent) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::cmp::PartialEq<enclave_verified_core::custody_fsm::CustodyEvent> for enclave_verified_core::custody_fsm::CustodyEvent}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 30:22-30:31 -/
+@[reducible]
+def custody_fsm.CustodyEvent.Insts.CoreCmpPartialEqCustodyEvent :
+  core.cmp.PartialEq custody_fsm.CustodyEvent custody_fsm.CustodyEvent := {
+  eq := custody_fsm.CustodyEvent.Insts.CoreCmpPartialEqCustodyEvent.eq
+}
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::marker::StructuralPartialEq for enclave_verified_core::custody_fsm::CustodyEvent}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 30:22-30:31 -/
+@[reducible]
+def custody_fsm.CustodyEvent.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq custody_fsm.CustodyEvent := {
+}
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::cmp::Eq for enclave_verified_core::custody_fsm::CustodyEvent}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 30:33-30:35 -/
+@[reducible]
+impl_def custody_fsm.CustodyEvent.Insts.CoreCmpEq : core.cmp.Eq
+  custody_fsm.CustodyEvent := {
+  partialEqInst := custody_fsm.CustodyEvent.Insts.CoreCmpPartialEqCustodyEvent
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    custody_fsm.CustodyEvent.Insts.CoreCmpEq
+}
+
+/-- [enclave_verified_core::profile::ProfileLevel]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 11:0-18:1
+    Visibility: public -/
+@[discriminant isize [1,2,3]]
+inductive profile.ProfileLevel where
+| L1 : profile.ProfileLevel
+| L2 : profile.ProfileLevel
+| L3 : profile.ProfileLevel
+
+/-- [enclave_verified_core::custody_fsm::InvalidCustodyTransition]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 59:0-66:1
+    Visibility: public -/
+structure custody_fsm.InvalidCustodyTransition where
+  «from» : custody_fsm.CustodyState
+  event : custody_fsm.CustodyEvent
+  profile : profile.ProfileLevel
+
+/-- [enclave_verified_core::custody_fsm::{impl core::clone::Clone for enclave_verified_core::custody_fsm::InvalidCustodyTransition}::clone]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 57:9-57:14
+    Visibility: public -/
+def custody_fsm.InvalidCustodyTransition.Insts.CoreCloneClone.clone
+  (self : custody_fsm.InvalidCustodyTransition) :
+  Result custody_fsm.InvalidCustodyTransition
+  := do
+  ok self
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::clone::Clone for enclave_verified_core::custody_fsm::InvalidCustodyTransition}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 57:9-57:14 -/
+@[reducible]
+def custody_fsm.InvalidCustodyTransition.Insts.CoreCloneClone :
+  core.clone.Clone custody_fsm.InvalidCustodyTransition := {
+  clone := custody_fsm.InvalidCustodyTransition.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::marker::Copy for enclave_verified_core::custody_fsm::InvalidCustodyTransition}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 57:16-57:20 -/
+@[reducible]
+def custody_fsm.InvalidCustodyTransition.Insts.CoreMarkerCopy :
+  core.marker.Copy custody_fsm.InvalidCustodyTransition := {
+  cloneInst := custody_fsm.InvalidCustodyTransition.Insts.CoreCloneClone
+}
+
+/-- [enclave_verified_core::profile::{impl core::cmp::PartialEq<enclave_verified_core::profile::ProfileLevel> for enclave_verified_core::profile::ProfileLevel}::eq]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:22-8:31
+    Visibility: public -/
+def profile.ProfileLevel.Insts.CoreCmpPartialEqProfileLevel.eq
+  (self : profile.ProfileLevel) (other : profile.ProfileLevel) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- [enclave_verified_core::custody_fsm::{impl core::cmp::PartialEq<enclave_verified_core::custody_fsm::InvalidCustodyTransition> for enclave_verified_core::custody_fsm::InvalidCustodyTransition}::eq]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 57:22-57:31
+    Visibility: public -/
+def
+  custody_fsm.InvalidCustodyTransition.Insts.CoreCmpPartialEqInvalidCustodyTransition.eq
+  (self : custody_fsm.InvalidCustodyTransition)
+  (other : custody_fsm.InvalidCustodyTransition) :
+  Result Bool
+  := do
+  let b ←
+    custody_fsm.CustodyState.Insts.CoreCmpPartialEqCustodyState.eq self.from
+      other.from
+  if b
+  then
+    let b1 ←
+      custody_fsm.CustodyEvent.Insts.CoreCmpPartialEqCustodyEvent.eq 
+        self.event other.event
+    if b1
+    then
+      profile.ProfileLevel.Insts.CoreCmpPartialEqProfileLevel.eq self.profile
+        other.profile
+    else ok false
+  else ok false
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::cmp::PartialEq<enclave_verified_core::custody_fsm::InvalidCustodyTransition> for enclave_verified_core::custody_fsm::InvalidCustodyTransition}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 57:22-57:31 -/
+@[reducible]
+def
+  custody_fsm.InvalidCustodyTransition.Insts.CoreCmpPartialEqInvalidCustodyTransition
+  : core.cmp.PartialEq custody_fsm.InvalidCustodyTransition
+  custody_fsm.InvalidCustodyTransition := {
+  eq :=
+    custody_fsm.InvalidCustodyTransition.Insts.CoreCmpPartialEqInvalidCustodyTransition.eq
+}
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::marker::StructuralPartialEq for enclave_verified_core::custody_fsm::InvalidCustodyTransition}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 57:22-57:31 -/
+@[reducible]
+def custody_fsm.InvalidCustodyTransition.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq custody_fsm.InvalidCustodyTransition := {
+}
+
+/-- [enclave_verified_core::custody_fsm::{impl core::cmp::Eq for enclave_verified_core::custody_fsm::InvalidCustodyTransition}::assert_fields_are_eq]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 57:33-57:35
+    Visibility: public -/
+def custody_fsm.InvalidCustodyTransition.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : custody_fsm.InvalidCustodyTransition) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::cmp::Eq for enclave_verified_core::custody_fsm::InvalidCustodyTransition}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 57:33-57:35 -/
+@[reducible]
+def custody_fsm.InvalidCustodyTransition.Insts.CoreCmpEq : core.cmp.Eq
+  custody_fsm.InvalidCustodyTransition := {
+  partialEqInst :=
+    custody_fsm.InvalidCustodyTransition.Insts.CoreCmpPartialEqInvalidCustodyTransition
+  assert_fields_are_eq :=
+    custody_fsm.InvalidCustodyTransition.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [enclave_verified_core::custody_fsm::CustodyLifecycleCore]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 71:0-74:1
+    Visibility: public -/
+structure custody_fsm.CustodyLifecycleCore where
+  profile : profile.ProfileLevel
+  state : custody_fsm.CustodyState
+
+/-- [enclave_verified_core::profile::{impl core::clone::Clone for enclave_verified_core::profile::ProfileLevel}::clone]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:9-8:14
+    Visibility: public -/
+def profile.ProfileLevel.Insts.CoreCloneClone.clone
+  (self : profile.ProfileLevel) : Result profile.ProfileLevel := do
+  ok self
+
+/-- [enclave_verified_core::custody_fsm::{impl core::clone::Clone for enclave_verified_core::custody_fsm::CustodyLifecycleCore}::clone]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 69:9-69:14
+    Visibility: public -/
+def custody_fsm.CustodyLifecycleCore.Insts.CoreCloneClone.clone
+  (self : custody_fsm.CustodyLifecycleCore) :
+  Result custody_fsm.CustodyLifecycleCore
+  := do
+  let pl ← profile.ProfileLevel.Insts.CoreCloneClone.clone self.profile
+  let cs ← custody_fsm.CustodyState.Insts.CoreCloneClone.clone self.state
+  ok { profile := pl, state := cs }
+
+/-- Trait implementation: [enclave_verified_core::custody_fsm::{impl core::clone::Clone for enclave_verified_core::custody_fsm::CustodyLifecycleCore}]
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 69:9-69:14 -/
+@[reducible]
+def custody_fsm.CustodyLifecycleCore.Insts.CoreCloneClone : core.clone.Clone
+  custody_fsm.CustodyLifecycleCore := {
+  clone := custody_fsm.CustodyLifecycleCore.Insts.CoreCloneClone.clone
+}
+
+/-- [enclave_verified_core::custody_fsm::{enclave_verified_core::custody_fsm::CustodyLifecycleCore}::boot]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 78:4-83:5
+    Visibility: public -/
+def custody_fsm.CustodyLifecycleCore.boot
+  (profile : profile.ProfileLevel) :
+  Result custody_fsm.CustodyLifecycleCore
+  := do
+  ok { profile, state := custody_fsm.CustodyState.SterileLocked }
+
+/-- [enclave_verified_core::custody_fsm::{enclave_verified_core::custody_fsm::CustodyLifecycleCore}::from_parts]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 86:4-88:5
+    Visibility: public -/
+def custody_fsm.CustodyLifecycleCore.from_parts
+  (profile : profile.ProfileLevel) (state : custody_fsm.CustodyState) :
+  Result custody_fsm.CustodyLifecycleCore
+  := do
+  ok { profile, state }
+
+/-- [enclave_verified_core::custody_fsm::{enclave_verified_core::custody_fsm::CustodyLifecycleCore}::profile]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 91:4-93:5
+    Visibility: public -/
+def custody_fsm.CustodyLifecycleCore.impl.profile
+  (self : custody_fsm.CustodyLifecycleCore) : Result profile.ProfileLevel := do
+  ok self.profile
+
+/-- [enclave_verified_core::custody_fsm::{enclave_verified_core::custody_fsm::CustodyLifecycleCore}::state]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 96:4-98:5
+    Visibility: public -/
+def custody_fsm.CustodyLifecycleCore.impl.state
+  (self : custody_fsm.CustodyLifecycleCore) :
+  Result custody_fsm.CustodyState
+  := do
+  ok self.state
+
+/-- [enclave_verified_core::custody_fsm::{enclave_verified_core::custody_fsm::CustodyLifecycleCore}::on_pure]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 101:4-131:5
+    Visibility: public -/
+def custody_fsm.CustodyLifecycleCore.on_pure
+  (self : custody_fsm.CustodyLifecycleCore) (e : custody_fsm.CustodyEvent) :
+  Result ((core.result.Result custody_fsm.CustodyState
+    custody_fsm.InvalidCustodyTransition) × custody_fsm.CustodyLifecycleCore)
+  := do
+  match self.state with
+  | custody_fsm.CustodyState.SterileLocked =>
+    match e with
+    | custody_fsm.CustodyEvent.SepUnwrap =>
+      match self.profile with
+      | profile.ProfileLevel.L1 =>
+        ok (core.result.Result.Ok custody_fsm.CustodyState.L1SepActive,
+          { self with state := custody_fsm.CustodyState.L1SepActive })
+      | profile.ProfileLevel.L2 =>
+        ok (core.result.Result.Err
+          {
+            «from» := custody_fsm.CustodyState.SterileLocked,
+            event := custody_fsm.CustodyEvent.SepUnwrap,
+            profile := profile.ProfileLevel.L2
+          }, self)
+      | profile.ProfileLevel.L3 =>
+        ok (core.result.Result.Err
+          {
+            «from» := custody_fsm.CustodyState.SterileLocked,
+            event := custody_fsm.CustodyEvent.SepUnwrap,
+            profile := profile.ProfileLevel.L3
+          }, self)
+    | custody_fsm.CustodyEvent.PublicIngestInit =>
+      match self.profile with
+      | profile.ProfileLevel.L1 =>
+        ok (core.result.Result.Err
+          {
+            «from» := custody_fsm.CustodyState.SterileLocked,
+            event := custody_fsm.CustodyEvent.PublicIngestInit,
+            profile := profile.ProfileLevel.L1
+          }, self)
+      | profile.ProfileLevel.L2 =>
+        ok (core.result.Result.Ok
+          custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          { self with state := custody_fsm.CustodyState.L2TokenizeOnlyAirplane
+          })
+      | profile.ProfileLevel.L3 =>
+        ok (core.result.Result.Err
+          {
+            «from» := custody_fsm.CustodyState.SterileLocked,
+            event := custody_fsm.CustodyEvent.PublicIngestInit,
+            profile := profile.ProfileLevel.L3
+          }, self)
+    | custody_fsm.CustodyEvent.A3Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.SterileLocked,
+          event := custody_fsm.CustodyEvent.A3Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A4Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.SterileLocked,
+          event := custody_fsm.CustodyEvent.A4Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.BoundedCallComplete =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.SterileLocked,
+          event := custody_fsm.CustodyEvent.BoundedCallComplete,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.DualCustodyUnlock =>
+      match self.profile with
+      | profile.ProfileLevel.L1 =>
+        ok (core.result.Result.Err
+          {
+            «from» := custody_fsm.CustodyState.SterileLocked,
+            event := custody_fsm.CustodyEvent.DualCustodyUnlock,
+            profile := profile.ProfileLevel.L1
+          }, self)
+      | profile.ProfileLevel.L2 =>
+        ok (core.result.Result.Err
+          {
+            «from» := custody_fsm.CustodyState.SterileLocked,
+            event := custody_fsm.CustodyEvent.DualCustodyUnlock,
+            profile := profile.ProfileLevel.L2
+          }, self)
+      | profile.ProfileLevel.L3 =>
+        ok (core.result.Result.Ok custody_fsm.CustodyState.L3DualCustodyActive,
+          { self with state := custody_fsm.CustodyState.L3DualCustodyActive })
+    | custody_fsm.CustodyEvent.UsbYank =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.SterileLocked,
+          event := custody_fsm.CustodyEvent.UsbYank,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestOk =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.SterileLocked,
+          event := custody_fsm.CustodyEvent.ReattestOk,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestFailed =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.SterileLocked,
+          event := custody_fsm.CustodyEvent.ReattestFailed,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.SleepOrLock =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.SterileLocked,
+          event := custody_fsm.CustodyEvent.SleepOrLock,
+          profile := self.profile
+        }, self)
+  | custody_fsm.CustodyState.L1SepActive =>
+    match e with
+    | custody_fsm.CustodyEvent.SepUnwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.SepUnwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.PublicIngestInit =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.PublicIngestInit,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A3Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.A3Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A4Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.A4Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.BoundedCallComplete =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.BoundedCallComplete,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.DualCustodyUnlock =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.DualCustodyUnlock,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.UsbYank =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.UsbYank,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestOk =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.ReattestOk,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestFailed =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L1SepActive,
+          event := custody_fsm.CustodyEvent.ReattestFailed,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.SleepOrLock =>
+      ok (core.result.Result.Ok custody_fsm.CustodyState.SterileLocked,
+        { self with state := custody_fsm.CustodyState.SterileLocked })
+  | custody_fsm.CustodyState.L2TokenizeOnlyAirplane =>
+    match e with
+    | custody_fsm.CustodyEvent.SepUnwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          event := custody_fsm.CustodyEvent.SepUnwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.PublicIngestInit =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          event := custody_fsm.CustodyEvent.PublicIngestInit,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A3Unwrap =>
+      ok (core.result.Result.Ok custody_fsm.CustodyState.L2A3DetokWindow,
+        { self with state := custody_fsm.CustodyState.L2A3DetokWindow })
+    | custody_fsm.CustodyEvent.A4Unwrap =>
+      ok (core.result.Result.Ok custody_fsm.CustodyState.L2A4BulkWindow,
+        { self with state := custody_fsm.CustodyState.L2A4BulkWindow })
+    | custody_fsm.CustodyEvent.BoundedCallComplete =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          event := custody_fsm.CustodyEvent.BoundedCallComplete,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.DualCustodyUnlock =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          event := custody_fsm.CustodyEvent.DualCustodyUnlock,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.UsbYank =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          event := custody_fsm.CustodyEvent.UsbYank,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestOk =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          event := custody_fsm.CustodyEvent.ReattestOk,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestFailed =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          event := custody_fsm.CustodyEvent.ReattestFailed,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.SleepOrLock =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+          event := custody_fsm.CustodyEvent.SleepOrLock,
+          profile := self.profile
+        }, self)
+  | custody_fsm.CustodyState.L2A3DetokWindow =>
+    match e with
+    | custody_fsm.CustodyEvent.SepUnwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A3DetokWindow,
+          event := custody_fsm.CustodyEvent.SepUnwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.PublicIngestInit =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A3DetokWindow,
+          event := custody_fsm.CustodyEvent.PublicIngestInit,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A3Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A3DetokWindow,
+          event := custody_fsm.CustodyEvent.A3Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A4Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A3DetokWindow,
+          event := custody_fsm.CustodyEvent.A4Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.BoundedCallComplete =>
+      ok (core.result.Result.Ok
+        custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+        { self with state := custody_fsm.CustodyState.L2TokenizeOnlyAirplane })
+    | custody_fsm.CustodyEvent.DualCustodyUnlock =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A3DetokWindow,
+          event := custody_fsm.CustodyEvent.DualCustodyUnlock,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.UsbYank =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A3DetokWindow,
+          event := custody_fsm.CustodyEvent.UsbYank,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestOk =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A3DetokWindow,
+          event := custody_fsm.CustodyEvent.ReattestOk,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestFailed =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A3DetokWindow,
+          event := custody_fsm.CustodyEvent.ReattestFailed,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.SleepOrLock =>
+      ok (core.result.Result.Ok
+        custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+        { self with state := custody_fsm.CustodyState.L2TokenizeOnlyAirplane })
+  | custody_fsm.CustodyState.L2A4BulkWindow =>
+    match e with
+    | custody_fsm.CustodyEvent.SepUnwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A4BulkWindow,
+          event := custody_fsm.CustodyEvent.SepUnwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.PublicIngestInit =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A4BulkWindow,
+          event := custody_fsm.CustodyEvent.PublicIngestInit,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A3Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A4BulkWindow,
+          event := custody_fsm.CustodyEvent.A3Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A4Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A4BulkWindow,
+          event := custody_fsm.CustodyEvent.A4Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.BoundedCallComplete =>
+      ok (core.result.Result.Ok
+        custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+        { self with state := custody_fsm.CustodyState.L2TokenizeOnlyAirplane })
+    | custody_fsm.CustodyEvent.DualCustodyUnlock =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A4BulkWindow,
+          event := custody_fsm.CustodyEvent.DualCustodyUnlock,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.UsbYank =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A4BulkWindow,
+          event := custody_fsm.CustodyEvent.UsbYank,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestOk =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A4BulkWindow,
+          event := custody_fsm.CustodyEvent.ReattestOk,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestFailed =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L2A4BulkWindow,
+          event := custody_fsm.CustodyEvent.ReattestFailed,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.SleepOrLock =>
+      ok (core.result.Result.Ok
+        custody_fsm.CustodyState.L2TokenizeOnlyAirplane,
+        { self with state := custody_fsm.CustodyState.L2TokenizeOnlyAirplane })
+  | custody_fsm.CustodyState.L3DualCustodyActive =>
+    match e with
+    | custody_fsm.CustodyEvent.SepUnwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3DualCustodyActive,
+          event := custody_fsm.CustodyEvent.SepUnwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.PublicIngestInit =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3DualCustodyActive,
+          event := custody_fsm.CustodyEvent.PublicIngestInit,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A3Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3DualCustodyActive,
+          event := custody_fsm.CustodyEvent.A3Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A4Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3DualCustodyActive,
+          event := custody_fsm.CustodyEvent.A4Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.BoundedCallComplete =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3DualCustodyActive,
+          event := custody_fsm.CustodyEvent.BoundedCallComplete,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.DualCustodyUnlock =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3DualCustodyActive,
+          event := custody_fsm.CustodyEvent.DualCustodyUnlock,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.UsbYank =>
+      ok (core.result.Result.Ok custody_fsm.CustodyState.L3VmProtNoneFreeze,
+        { self with state := custody_fsm.CustodyState.L3VmProtNoneFreeze })
+    | custody_fsm.CustodyEvent.ReattestOk =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3DualCustodyActive,
+          event := custody_fsm.CustodyEvent.ReattestOk,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestFailed =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3DualCustodyActive,
+          event := custody_fsm.CustodyEvent.ReattestFailed,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.SleepOrLock =>
+      ok (core.result.Result.Ok custody_fsm.CustodyState.SterileLocked,
+        { self with state := custody_fsm.CustodyState.SterileLocked })
+  | custody_fsm.CustodyState.L3VmProtNoneFreeze =>
+    match e with
+    | custody_fsm.CustodyEvent.SepUnwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3VmProtNoneFreeze,
+          event := custody_fsm.CustodyEvent.SepUnwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.PublicIngestInit =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3VmProtNoneFreeze,
+          event := custody_fsm.CustodyEvent.PublicIngestInit,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A3Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3VmProtNoneFreeze,
+          event := custody_fsm.CustodyEvent.A3Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.A4Unwrap =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3VmProtNoneFreeze,
+          event := custody_fsm.CustodyEvent.A4Unwrap,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.BoundedCallComplete =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3VmProtNoneFreeze,
+          event := custody_fsm.CustodyEvent.BoundedCallComplete,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.DualCustodyUnlock =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3VmProtNoneFreeze,
+          event := custody_fsm.CustodyEvent.DualCustodyUnlock,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.UsbYank =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3VmProtNoneFreeze,
+          event := custody_fsm.CustodyEvent.UsbYank,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestOk =>
+      ok (core.result.Result.Err
+        {
+          «from» := custody_fsm.CustodyState.L3VmProtNoneFreeze,
+          event := custody_fsm.CustodyEvent.ReattestOk,
+          profile := self.profile
+        }, self)
+    | custody_fsm.CustodyEvent.ReattestFailed =>
+      ok (core.result.Result.Ok custody_fsm.CustodyState.SterileLocked,
+        { self with state := custody_fsm.CustodyState.SterileLocked })
+    | custody_fsm.CustodyEvent.SleepOrLock =>
+      ok (core.result.Result.Ok custody_fsm.CustodyState.SterileLocked,
+        { self with state := custody_fsm.CustodyState.SterileLocked })
+
+/-- [enclave_verified_core::custody_fsm::{enclave_verified_core::custody_fsm::CustodyLifecycleCore}::detok_key_resident]:
+    Source: 'crates/enclave-verified-core/src/custody_fsm.rs', lines 134:4-142:5
+    Visibility: public -/
+def custody_fsm.CustodyLifecycleCore.detok_key_resident
+  (self : custody_fsm.CustodyLifecycleCore) : Result Bool := do
+  match self.state with
+  | custody_fsm.CustodyState.SterileLocked => ok false
+  | custody_fsm.CustodyState.L1SepActive => ok true
+  | custody_fsm.CustodyState.L2TokenizeOnlyAirplane => ok false
+  | custody_fsm.CustodyState.L2A3DetokWindow => ok true
+  | custody_fsm.CustodyState.L2A4BulkWindow => ok true
+  | custody_fsm.CustodyState.L3DualCustodyActive => ok true
+  | custody_fsm.CustodyState.L3VmProtNoneFreeze => ok false
+
 /-- [enclave_verified_core::flow_fsm::FlowState]
     Source: 'crates/enclave-verified-core/src/flow_fsm.rs', lines 10:0-29:1
     Visibility: public -/
@@ -1509,5 +2362,417 @@ def label.SlotKind.admit_pure
     then ok (core.result.Result.Err ())
     else ok (core.result.Result.Ok ())
   | label.SlotKind.BoundLiteral => ok (core.result.Result.Ok ())
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::clone::Clone for enclave_verified_core::profile::ProfileLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:9-8:14 -/
+@[reducible]
+def profile.ProfileLevel.Insts.CoreCloneClone : core.clone.Clone
+  profile.ProfileLevel := {
+  clone := profile.ProfileLevel.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::marker::Copy for enclave_verified_core::profile::ProfileLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:16-8:20 -/
+@[reducible]
+def profile.ProfileLevel.Insts.CoreMarkerCopy : core.marker.Copy
+  profile.ProfileLevel := {
+  cloneInst := profile.ProfileLevel.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::cmp::PartialEq<enclave_verified_core::profile::ProfileLevel> for enclave_verified_core::profile::ProfileLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:22-8:31 -/
+@[reducible]
+def profile.ProfileLevel.Insts.CoreCmpPartialEqProfileLevel :
+  core.cmp.PartialEq profile.ProfileLevel profile.ProfileLevel := {
+  eq := profile.ProfileLevel.Insts.CoreCmpPartialEqProfileLevel.eq
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::marker::StructuralPartialEq for enclave_verified_core::profile::ProfileLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:22-8:31 -/
+@[reducible]
+def profile.ProfileLevel.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq profile.ProfileLevel := {
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::cmp::Eq for enclave_verified_core::profile::ProfileLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:33-8:35 -/
+@[reducible]
+impl_def profile.ProfileLevel.Insts.CoreCmpEq : core.cmp.Eq
+  profile.ProfileLevel := {
+  partialEqInst := profile.ProfileLevel.Insts.CoreCmpPartialEqProfileLevel
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    profile.ProfileLevel.Insts.CoreCmpEq
+}
+
+/-- [enclave_verified_core::profile::{impl core::cmp::Ord for enclave_verified_core::profile::ProfileLevel}::cmp]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:49-8:52
+    Visibility: public -/
+def profile.ProfileLevel.Insts.CoreCmpOrd.cmp
+  (self : profile.ProfileLevel) (other : profile.ProfileLevel) :
+  Result Ordering
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (core.cmp.impls.OrdIsize.cmp self1 other1)
+
+/-- [enclave_verified_core::profile::{impl core::cmp::PartialOrd<enclave_verified_core::profile::ProfileLevel> for enclave_verified_core::profile::ProfileLevel}::partial_cmp]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:37-8:47
+    Visibility: public -/
+def profile.ProfileLevel.Insts.CoreCmpPartialOrdProfileLevel.partial_cmp
+  (self : profile.ProfileLevel) (other : profile.ProfileLevel) :
+  Result (Option Ordering)
+  := do
+  let o ← profile.ProfileLevel.Insts.CoreCmpOrd.cmp self other
+  ok (some o)
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::cmp::PartialOrd<enclave_verified_core::profile::ProfileLevel> for enclave_verified_core::profile::ProfileLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:37-8:47 -/
+@[reducible]
+def profile.ProfileLevel.Insts.CoreCmpPartialOrdProfileLevel :
+  core.cmp.PartialOrd profile.ProfileLevel profile.ProfileLevel := {
+  partialEqInst := profile.ProfileLevel.Insts.CoreCmpPartialEqProfileLevel
+  partial_cmp :=
+    profile.ProfileLevel.Insts.CoreCmpPartialOrdProfileLevel.partial_cmp
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::cmp::Ord for enclave_verified_core::profile::ProfileLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 8:49-8:52 -/
+@[reducible]
+def profile.ProfileLevel.Insts.CoreCmpOrd : core.cmp.Ord profile.ProfileLevel
+  := {
+  eqInst := profile.ProfileLevel.Insts.CoreCmpEq
+  partialOrdInst := profile.ProfileLevel.Insts.CoreCmpPartialOrdProfileLevel
+  cmp := profile.ProfileLevel.Insts.CoreCmpOrd.cmp
+}
+
+/-- [enclave_verified_core::profile::{enclave_verified_core::profile::ProfileLevel}::number]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 22:4-28:5
+    Visibility: public -/
+def profile.ProfileLevel.number
+  (self : profile.ProfileLevel) : Result Std.U8 := do
+  match self with
+  | profile.ProfileLevel.L1 => ok 1#u8
+  | profile.ProfileLevel.L2 => ok 2#u8
+  | profile.ProfileLevel.L3 => ok 3#u8
+
+/-- [enclave_verified_core::profile::{enclave_verified_core::profile::ProfileLevel}::max_level]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 31:4-37:5
+    Visibility: public -/
+def profile.ProfileLevel.max_level
+  (self : profile.ProfileLevel) (other : profile.ProfileLevel) :
+  Result profile.ProfileLevel
+  := do
+  let i ← profile.ProfileLevel.number self
+  let i1 ← profile.ProfileLevel.number other
+  if i >= i1
+  then ok self
+  else ok other
+
+/-- [enclave_verified_core::profile::{enclave_verified_core::profile::ProfileLevel}::leq]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 40:4-42:5
+    Visibility: public -/
+def profile.ProfileLevel.leq
+  (self : profile.ProfileLevel) (other : profile.ProfileLevel) :
+  Result Bool
+  := do
+  let i ← profile.ProfileLevel.number self
+  let i1 ← profile.ProfileLevel.number other
+  ok (i <= i1)
+
+/-- [enclave_verified_core::profile::{enclave_verified_core::profile::ProfileLevel}::effective]: loop body 0:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 52:8-55:9
+    Visibility: public -/
+@[rust_loop_body]
+def profile.ProfileLevel.effective_loop.body
+  (hints : Slice profile.ProfileLevel) (acc : profile.ProfileLevel)
+  (i : Std.Usize) :
+  Result (ControlFlow (profile.ProfileLevel × Std.Usize) profile.ProfileLevel)
+  := do
+  let i1 := Slice.len hints
+  if i < i1
+  then
+    let pl ← Slice.index_usize hints i
+    let acc1 ← profile.ProfileLevel.max_level acc pl
+    let i2 ← i + 1#usize
+    ok (cont (acc1, i2))
+  else ok (done acc)
+
+/-- [enclave_verified_core::profile::{enclave_verified_core::profile::ProfileLevel}::effective]: loop 0:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 52:8-55:9
+    Visibility: public -/
+@[rust_loop]
+def profile.ProfileLevel.effective_loop
+  (hints : Slice profile.ProfileLevel) (acc : profile.ProfileLevel)
+  (i : Std.Usize) :
+  Result profile.ProfileLevel
+  := do
+  loop
+    (fun (acc1, i1) => profile.ProfileLevel.effective_loop.body hints acc1 i1)
+    (acc, i)
+
+/-- [enclave_verified_core::profile::{enclave_verified_core::profile::ProfileLevel}::effective]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 45:4-57:5
+    Visibility: public -/
+def profile.ProfileLevel.effective
+  (workstation : profile.ProfileLevel) (tuf_manifest : profile.ProfileLevel)
+  (hints : Slice profile.ProfileLevel) :
+  Result profile.ProfileLevel
+  := do
+  let acc ← profile.ProfileLevel.max_level workstation tuf_manifest
+  profile.ProfileLevel.effective_loop hints acc 0#usize
+
+/-- [enclave_verified_core::profile::ActionClassLevel]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 64:0-73:1
+    Visibility: public -/
+@[discriminant isize [1,2,3,4]]
+inductive profile.ActionClassLevel where
+| A1 : profile.ActionClassLevel
+| A2 : profile.ActionClassLevel
+| A3 : profile.ActionClassLevel
+| A4 : profile.ActionClassLevel
+
+/-- [enclave_verified_core::profile::{impl core::clone::Clone for enclave_verified_core::profile::ActionClassLevel}::clone]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:9-61:14
+    Visibility: public -/
+def profile.ActionClassLevel.Insts.CoreCloneClone.clone
+  (self : profile.ActionClassLevel) : Result profile.ActionClassLevel := do
+  ok self
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::clone::Clone for enclave_verified_core::profile::ActionClassLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:9-61:14 -/
+@[reducible]
+def profile.ActionClassLevel.Insts.CoreCloneClone : core.clone.Clone
+  profile.ActionClassLevel := {
+  clone := profile.ActionClassLevel.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::marker::Copy for enclave_verified_core::profile::ActionClassLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:16-61:20 -/
+@[reducible]
+def profile.ActionClassLevel.Insts.CoreMarkerCopy : core.marker.Copy
+  profile.ActionClassLevel := {
+  cloneInst := profile.ActionClassLevel.Insts.CoreCloneClone
+}
+
+/-- [enclave_verified_core::profile::{impl core::cmp::PartialEq<enclave_verified_core::profile::ActionClassLevel> for enclave_verified_core::profile::ActionClassLevel}::eq]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:22-61:31
+    Visibility: public -/
+def profile.ActionClassLevel.Insts.CoreCmpPartialEqActionClassLevel.eq
+  (self : profile.ActionClassLevel) (other : profile.ActionClassLevel) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::cmp::PartialEq<enclave_verified_core::profile::ActionClassLevel> for enclave_verified_core::profile::ActionClassLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:22-61:31 -/
+@[reducible]
+def profile.ActionClassLevel.Insts.CoreCmpPartialEqActionClassLevel :
+  core.cmp.PartialEq profile.ActionClassLevel profile.ActionClassLevel := {
+  eq := profile.ActionClassLevel.Insts.CoreCmpPartialEqActionClassLevel.eq
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::marker::StructuralPartialEq for enclave_verified_core::profile::ActionClassLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:22-61:31 -/
+@[reducible]
+def profile.ActionClassLevel.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq profile.ActionClassLevel := {
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::cmp::Eq for enclave_verified_core::profile::ActionClassLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:33-61:35 -/
+@[reducible]
+impl_def profile.ActionClassLevel.Insts.CoreCmpEq : core.cmp.Eq
+  profile.ActionClassLevel := {
+  partialEqInst :=
+    profile.ActionClassLevel.Insts.CoreCmpPartialEqActionClassLevel
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    profile.ActionClassLevel.Insts.CoreCmpEq
+}
+
+/-- [enclave_verified_core::profile::{impl core::cmp::Ord for enclave_verified_core::profile::ActionClassLevel}::cmp]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:49-61:52
+    Visibility: public -/
+def profile.ActionClassLevel.Insts.CoreCmpOrd.cmp
+  (self : profile.ActionClassLevel) (other : profile.ActionClassLevel) :
+  Result Ordering
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (core.cmp.impls.OrdIsize.cmp self1 other1)
+
+/-- [enclave_verified_core::profile::{impl core::cmp::PartialOrd<enclave_verified_core::profile::ActionClassLevel> for enclave_verified_core::profile::ActionClassLevel}::partial_cmp]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:37-61:47
+    Visibility: public -/
+def
+  profile.ActionClassLevel.Insts.CoreCmpPartialOrdActionClassLevel.partial_cmp
+  (self : profile.ActionClassLevel) (other : profile.ActionClassLevel) :
+  Result (Option Ordering)
+  := do
+  let o ← profile.ActionClassLevel.Insts.CoreCmpOrd.cmp self other
+  ok (some o)
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::cmp::PartialOrd<enclave_verified_core::profile::ActionClassLevel> for enclave_verified_core::profile::ActionClassLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:37-61:47 -/
+@[reducible]
+def profile.ActionClassLevel.Insts.CoreCmpPartialOrdActionClassLevel :
+  core.cmp.PartialOrd profile.ActionClassLevel profile.ActionClassLevel := {
+  partialEqInst :=
+    profile.ActionClassLevel.Insts.CoreCmpPartialEqActionClassLevel
+  partial_cmp :=
+    profile.ActionClassLevel.Insts.CoreCmpPartialOrdActionClassLevel.partial_cmp
+}
+
+/-- Trait implementation: [enclave_verified_core::profile::{impl core::cmp::Ord for enclave_verified_core::profile::ActionClassLevel}]
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 61:49-61:52 -/
+@[reducible]
+def profile.ActionClassLevel.Insts.CoreCmpOrd : core.cmp.Ord
+  profile.ActionClassLevel := {
+  eqInst := profile.ActionClassLevel.Insts.CoreCmpEq
+  partialOrdInst :=
+    profile.ActionClassLevel.Insts.CoreCmpPartialOrdActionClassLevel
+  cmp := profile.ActionClassLevel.Insts.CoreCmpOrd.cmp
+}
+
+/-- [enclave_verified_core::profile::{enclave_verified_core::profile::ActionClassLevel}::number]:
+    Source: 'crates/enclave-verified-core/src/profile.rs', lines 77:4-84:5
+    Visibility: public -/
+def profile.ActionClassLevel.number
+  (self : profile.ActionClassLevel) : Result Std.U8 := do
+  match self with
+  | profile.ActionClassLevel.A1 => ok 1#u8
+  | profile.ActionClassLevel.A2 => ok 2#u8
+  | profile.ActionClassLevel.A3 => ok 3#u8
+  | profile.ActionClassLevel.A4 => ok 4#u8
+
+/-- [enclave_verified_core::qif::DEFAULT_ENTITY_CAP_MB]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 8:0-8:46
+    Visibility: public -/
+@[global_simps, irreducible]
+def qif.DEFAULT_ENTITY_CAP_MB : Std.I64 := 12000#i64
+
+/-- [enclave_verified_core::qif::GLOBAL_POOL_CAP_MB]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 10:0-10:43
+    Visibility: public -/
+@[global_simps, irreducible] def qif.GLOBAL_POOL_CAP_MB : Std.I64 := 12000#i64
+
+/-- [enclave_verified_core::qif::GLOBAL_POOL_C4_L3_CAP_MB]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 12:0-12:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def qif.GLOBAL_POOL_C4_L3_CAP_MB : Std.I64 := 4000#i64
+
+/-- [enclave_verified_core::qif::WINDOW_MS]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 14:0-14:42
+    Visibility: public -/
+@[global_simps, irreducible]
+def qif.WINDOW_MS : Result Std.U64 := 24#u64 * 3600000#u64
+
+/-- [enclave_verified_core::qif::pool_cap_mb]:
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 17:0-22:1
+    Visibility: public -/
+def qif.pool_cap_mb
+  (prof : profile.ProfileLevel) (conf : label.Conf) : Result Std.I64 := do
+  match prof with
+  | profile.ProfileLevel.L1 => ok qif.GLOBAL_POOL_CAP_MB
+  | profile.ProfileLevel.L2 => ok qif.GLOBAL_POOL_CAP_MB
+  | profile.ProfileLevel.L3 =>
+    match conf with
+    | label.Conf.C1 => ok qif.GLOBAL_POOL_CAP_MB
+    | label.Conf.C2 => ok qif.GLOBAL_POOL_CAP_MB
+    | label.Conf.C3 => ok qif.GLOBAL_POOL_CAP_MB
+    | label.Conf.C4 => ok qif.GLOBAL_POOL_C4_L3_CAP_MB
+
+/-- [enclave_verified_core::qif::QifBudgetError]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 27:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive qif.QifBudgetError where
+| NegativeInput : qif.QifBudgetError
+| ArithmeticOverflow : qif.QifBudgetError
+| OverBudget : qif.QifBudgetError
+
+/-- [enclave_verified_core::qif::{impl core::clone::Clone for enclave_verified_core::qif::QifBudgetError}::clone]:
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 25:9-25:14
+    Visibility: public -/
+def qif.QifBudgetError.Insts.CoreCloneClone.clone
+  (self : qif.QifBudgetError) : Result qif.QifBudgetError := do
+  ok self
+
+/-- Trait implementation: [enclave_verified_core::qif::{impl core::clone::Clone for enclave_verified_core::qif::QifBudgetError}]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 25:9-25:14 -/
+@[reducible]
+def qif.QifBudgetError.Insts.CoreCloneClone : core.clone.Clone
+  qif.QifBudgetError := {
+  clone := qif.QifBudgetError.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [enclave_verified_core::qif::{impl core::marker::Copy for enclave_verified_core::qif::QifBudgetError}]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 25:16-25:20 -/
+@[reducible]
+def qif.QifBudgetError.Insts.CoreMarkerCopy : core.marker.Copy
+  qif.QifBudgetError := {
+  cloneInst := qif.QifBudgetError.Insts.CoreCloneClone
+}
+
+/-- [enclave_verified_core::qif::{impl core::cmp::PartialEq<enclave_verified_core::qif::QifBudgetError> for enclave_verified_core::qif::QifBudgetError}::eq]:
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 25:22-25:31
+    Visibility: public -/
+def qif.QifBudgetError.Insts.CoreCmpPartialEqQifBudgetError.eq
+  (self : qif.QifBudgetError) (other : qif.QifBudgetError) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [enclave_verified_core::qif::{impl core::cmp::PartialEq<enclave_verified_core::qif::QifBudgetError> for enclave_verified_core::qif::QifBudgetError}]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 25:22-25:31 -/
+@[reducible]
+def qif.QifBudgetError.Insts.CoreCmpPartialEqQifBudgetError :
+  core.cmp.PartialEq qif.QifBudgetError qif.QifBudgetError := {
+  eq := qif.QifBudgetError.Insts.CoreCmpPartialEqQifBudgetError.eq
+}
+
+/-- Trait implementation: [enclave_verified_core::qif::{impl core::marker::StructuralPartialEq for enclave_verified_core::qif::QifBudgetError}]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 25:22-25:31 -/
+@[reducible]
+def qif.QifBudgetError.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq qif.QifBudgetError := {
+}
+
+/-- Trait implementation: [enclave_verified_core::qif::{impl core::cmp::Eq for enclave_verified_core::qif::QifBudgetError}]
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 25:33-25:35 -/
+@[reducible]
+impl_def qif.QifBudgetError.Insts.CoreCmpEq : core.cmp.Eq qif.QifBudgetError
+  := {
+  partialEqInst := qif.QifBudgetError.Insts.CoreCmpPartialEqQifBudgetError
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    qif.QifBudgetError.Insts.CoreCmpEq
+}
+
+/-- [enclave_verified_core::qif::admit_qif_charge]:
+    Source: 'crates/enclave-verified-core/src/qif.rs', lines 41:0-54:1
+    Visibility: public -/
+def qif.admit_qif_charge
+  (used_mb : Std.I64) (charge_mb : Std.I64) (cap_mb : Std.I64) :
+  Result (core.result.Result Std.I64 qif.QifBudgetError)
+  := do
+  if used_mb < 0#i64
+  then ok (core.result.Result.Err qif.QifBudgetError.NegativeInput)
+  else
+    if charge_mb < 0#i64
+    then ok (core.result.Result.Err qif.QifBudgetError.NegativeInput)
+    else
+      if cap_mb < 0#i64
+      then ok (core.result.Result.Err qif.QifBudgetError.NegativeInput)
+      else
+        let o ← lift (I64.checked_add used_mb charge_mb)
+        match o with
+        | none =>
+          ok (core.result.Result.Err qif.QifBudgetError.ArithmeticOverflow)
+        | some total =>
+          if total <= cap_mb
+          then ok (core.result.Result.Ok total)
+          else ok (core.result.Result.Err qif.QifBudgetError.OverBudget)
 
 end enclave_verified_core

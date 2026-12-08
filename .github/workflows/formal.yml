@@ -60,3 +60,25 @@ jobs:
           name: lean-build-provenance
           path: reports/lean-build.json
           if-no-files-found: error
+  lean-extracted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Elan and Aeneas Lean toolchain
+        shell: bash
+        working-directory: proofs/lean4-extracted
+        run: |
+          curl --fail --location --silent --show-error https://elan.lean-lang.org/elan-init.sh -o /tmp/elan-init.sh
+          sh /tmp/elan-init.sh -y --no-modify-path --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan toolchain install "$(cat lean-toolchain)"
+          lake exe cache get
+      - name: Build and audit Aeneas-extracted Lean 4 proofs
+        shell: bash
+        working-directory: .
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          python3 scripts/check-lean-extracted.py

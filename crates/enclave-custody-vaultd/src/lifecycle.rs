@@ -1,111 +1,71 @@
 //! FS-703 §5.5 deterministic `CustodyLifecycleFSM`.
+//!
+//! Core state-machine types and transitions live in
+//! [`enclave_verified_core::custody_fsm`] so they can be extracted directly to
+//! Lean 4 via Charon and Aeneas.
 
 use enclave_core::error::EnclaveResult;
 use enclave_core::fail;
 use enclave_core::profile::Profile;
-use serde::{Deserialize, Serialize};
+use enclave_verified_core::custody_fsm::{CustodyLifecycleCore, InvalidCustodyTransition};
+use enclave_verified_core::profile::ProfileLevel;
 
-/// States.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CustodyState {
-    /// Boot / cold RAM.
-    SterileLocked,
-    /// `L1` active.
-    L1SepActive,
-    /// `L2` tokenize-only (no detokenization key in RAM).
-    L2TokenizeOnlyAirplane,
-    /// `L2` single-row `A3` window.
-    L2A3DetokWindow,
-    /// `L2` bulk `A4` window.
-    L2A4BulkWindow,
-    /// `L3` 2-of-2 active.
-    L3DualCustodyActive,
-    /// `L3` pages frozen after a yank.
-    L3VmProtNoneFreeze,
+pub use enclave_verified_core::custody_fsm::{CustodyEvent, CustodyState};
+
+fn to_profile_level(profile: Profile) -> ProfileLevel {
+    match profile {
+        Profile::L1 => ProfileLevel::L1,
+        Profile::L2 => ProfileLevel::L2,
+        Profile::L3 => ProfileLevel::L3,
+    }
 }
 
-/// Events.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CustodyEvent {
-    /// SEP ECDH unwrap at boot (`L1`).
-    SepUnwrap,
-    /// HPKE public-ingest initialised (`L2`).
-    PublicIngestInit,
-    /// Chained Touch ID → YubiKey unwrap of `Envelope_A3`.
-    A3Unwrap,
-    /// Chained unwrap of `Envelope_A4`.
-    A4Unwrap,
-    /// Bounded call complete → zeroize tier key.
-    BoundedCallComplete,
-    /// `L3` morning 2-of-2 unlock.
-    DualCustodyUnlock,
-    /// `kIOTerminatedNotification`.
-    UsbYank,
-    /// Legacy recovery signal; rejected while optional YKD-05 recovery is disabled.
-    ReattestOk,
-    /// Scrubbing completed after cancellation; fresh authorization is required.
-    ReattestFailed,
-    /// Lid sleep / screen lock / keep-alive failure.
-    SleepOrLock,
+fn from_profile_level(level: ProfileLevel) -> Profile {
+    match level {
+        ProfileLevel::L1 => Profile::L1,
+        ProfileLevel::L2 => Profile::L2,
+        ProfileLevel::L3 => Profile::L3,
+    }
 }
 
 /// The FSM.
 #[derive(Debug, Clone)]
 pub struct CustodyLifecycle {
-    profile: Profile,
-    state: CustodyState,
+    inner: CustodyLifecycleCore,
 }
 
 impl CustodyLifecycle {
     /// Boot into `STERILE_LOCKED`.
     pub fn boot(profile: Profile) -> Self {
         Self {
-            profile,
-            state: CustodyState::SterileLocked,
+            inner: CustodyLifecycleCore::boot(to_profile_level(profile)),
         }
     }
     /// Current state.
     pub fn state(&self) -> CustodyState {
-        self.state
+        self.inner.state()
     }
     /// Apply an event; undefined transitions fail closed and leave the state unchanged.
     pub fn on(&mut self, e: CustodyEvent) -> EnclaveResult<CustodyState> {
-        use CustodyEvent as E;
-        use CustodyState as S;
-        let next = match (self.state, e, self.profile) {
-            (S::SterileLocked, E::SepUnwrap, Profile::L1) => S::L1SepActive,
-            (S::SterileLocked, E::PublicIngestInit, Profile::L2) => S::L2TokenizeOnlyAirplane,
-            (S::L2TokenizeOnlyAirplane, E::A3Unwrap, _) => S::L2A3DetokWindow,
-            (S::L2TokenizeOnlyAirplane, E::A4Unwrap, _) => S::L2A4BulkWindow,
-            (S::L2A3DetokWindow | S::L2A4BulkWindow, E::BoundedCallComplete, _) => {
-                S::L2TokenizeOnlyAirplane
+        match self.inner.on_pure(e) {
+            Ok(next) => Ok(next),
+            Err(InvalidCustodyTransition {
+                from,
+                event,
+                profile,
+            }) => {
+                let p = from_profile_level(profile);
+                fail!(
+                    EPERM,
+                    "CUSTODY_FSM_INVALID_TRANSITION",
+                    "{from:?} --{event:?}--> ? in {p}"
+                );
             }
-            (S::SterileLocked, E::DualCustodyUnlock, Profile::L3) => S::L3DualCustodyActive,
-            (S::L3DualCustodyActive, E::UsbYank, _) => S::L3VmProtNoneFreeze,
-            (S::L3VmProtNoneFreeze, E::ReattestFailed | E::SleepOrLock, _) => S::SterileLocked,
-            (S::L3DualCustodyActive | S::L1SepActive, E::SleepOrLock, _) => S::SterileLocked,
-            // Sleep/lock during an open L2 window closes it and zeroizes.
-            (S::L2A3DetokWindow | S::L2A4BulkWindow, E::SleepOrLock, _) => {
-                S::L2TokenizeOnlyAirplane
-            }
-            (s, e, p) => fail!(
-                EPERM,
-                "CUSTODY_FSM_INVALID_TRANSITION",
-                "{s:?} --{e:?}--> ? in {p}"
-            ),
-        };
-        self.state = next;
-        Ok(next)
+        }
     }
     /// Whether a detokenization key may be resident.
     pub fn detok_key_resident(&self) -> bool {
-        matches!(
-            self.state,
-            CustodyState::L2A3DetokWindow
-                | CustodyState::L2A4BulkWindow
-                | CustodyState::L3DualCustodyActive
-                | CustodyState::L1SepActive
-        )
+        self.inner.detok_key_resident()
     }
 }
 

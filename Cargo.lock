@@ -1797,6 +1797,7 @@ dependencies = [
  "enclave-crypto",
  "enclave-custody-vaultd",
  "enclave-model-runnerd",
+ "enclave-verified-core",
  "enclave-zk-auditor",
  "hex",
  "hkdf 0.12.4",
